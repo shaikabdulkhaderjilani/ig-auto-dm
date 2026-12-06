@@ -20,8 +20,7 @@ META_APP_ID = os.getenv("META_APP_ID", "4382656598691411")
 META_APP_SECRET = os.getenv("META_APP_SECRET", "")
 META_CONFIG_ID = os.getenv("META_CONFIG_ID", "1502036728504522")
 APP_BASE_URL = os.getenv("APP_BASE_URL", "https://ig-auto-dm-alwy.onrender.com").rstrip("/")
-RAHIL_INVITE_CODE = os.getenv("RAHIL_INVITE_CODE", "RAHILVIP").strip().upper()
-MASTER_INVITE_CODE = os.getenv("MASTER_INVITE_CODE", "DRAGONMASTER2026").strip().upper()
+SUPER_ADMIN_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "dragon2026")
 
 client = MongoClient(MONGO_URI) if MONGO_URI else None
 db = client["ig_auto_dm"] if client is not None else None
@@ -31,27 +30,48 @@ settings_col = db["settings"] if db is not None else None
 logs_col = db["logs"] if db is not None else None
 sent_col = db["sent_history"] if db is not None else None
 invites_col = db["invites"] if db is not None else None
+platform_col = db["platform_config"] if db is not None else None
 
 
 def hash_pwd(pwd: str) -> str:
     return hashlib.sha256(f"dropdm_salt_{pwd}".encode()).hexdigest()
 
 
-def init_invites():
-    if invites_col is None:
+def init_defaults():
+    if db is None:
         return
-    if not invites_col.find_one({"code": RAHIL_INVITE_CODE}):
-        invites_col.insert_one({
-            "code": RAHIL_INVITE_CODE,
-            "tier": "VIP Unlimited",
-            "max_uses": 1,
-            "used_count": 0
+    for code, note, uses in [
+        ("RAHILVIP", "Rahil Dubai VIP Access", 1),
+        ("TESTVIP2026", "Internal Testing Key", 2),
+        ("DRAGONMASTER2026", "Master Account Key", 5),
+    ]:
+        if not invites_col.find_one({"code": code}):
+            invites_col.insert_one({
+                "code": code,
+                "note": note,
+                "tier": "VIP Unlimited",
+                "max_uses": uses,
+                "used_count": 0,
+                "active": True,
+                "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+            })
+    if not platform_col.find_one({"_id": "main"}):
+        platform_col.insert_one({
+            "_id": "main",
+            "allow_signups": True,
+            "hero_badge": "Private Invite-Only Engine • Official Meta Graph API"
         })
 
 
 @app.on_event("startup")
 async def startup_event():
-    init_invites()
+    init_defaults()
+
+
+def check_super_admin(request: Request):
+    pwd = request.headers.get("X-Super-Admin", "")
+    if pwd != SUPER_ADMIN_PASSWORD:
+        raise HTTPException(status_code=401, detail="Invalid Admin Password")
 
 
 def get_current_user(request: Request):
@@ -77,10 +97,122 @@ async def health():
     return {"status": "running", "db_connected": db is not None}
 
 
+# ---------------- SUPER ADMIN APIs ----------------
+
+@app.get("/api/admin/overview")
+async def admin_overview(request: Request):
+    check_super_admin(request)
+    invites = [{
+        "id": str(i["_id"]),
+        "code": i["code"],
+        "note": i.get("note", ""),
+        "tier": i.get("tier", "VIP Unlimited"),
+        "max_uses": i.get("max_uses", 1),
+        "used_count": i.get("used_count", 0),
+        "active": i.get("active", True),
+        "created_at": i.get("created_at", "")
+    } for i in invites_col.find().sort("_id", DESCENDING)]
+
+    users = [{
+        "id": str(u["_id"]),
+        "name": u.get("name", ""),
+        "email": u.get("email", ""),
+        "ig_username": u.get("ig_username") or "Not Connected",
+        "ig_user_id": u.get("ig_user_id") or "",
+        "tier": u.get("tier", "VIP Unlimited"),
+        "blocked": u.get("blocked", False),
+        "rules_count": rules_col.count_documents({"user_id": str(u["_id"])}),
+        "dms_sent": logs_col.count_documents({"user_id": str(u["_id"]), "dm_status": 200})
+    } for u in users_col.find().sort("_id", DESCENDING)]
+
+    cfg = platform_col.find_one({"_id": "main"}) or {"allow_signups": True, "hero_badge": ""}
+    return {
+        "invites": invites,
+        "users": users,
+        "config": {
+            "allow_signups": cfg.get("allow_signups", True),
+            "hero_badge": cfg.get("hero_badge", "")
+        }
+    }
+
+
+@app.post("/api/admin/invites")
+async def admin_create_invite(request: Request):
+    check_super_admin(request)
+    body = await request.json()
+    code = (body.get("code") or "").strip().upper()
+    if not code:
+        code = "VIP" + secrets.token_hex(3).upper()
+    if invites_col.find_one({"code": code}):
+        raise HTTPException(status_code=400, detail="Code already exists")
+    invites_col.insert_one({
+        "code": code,
+        "note": (body.get("note") or "Client Invite").strip(),
+        "tier": "VIP Unlimited",
+        "max_uses": int(body.get("max_uses") or 1),
+        "used_count": 0,
+        "active": True,
+        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    })
+    return {"ok": True, "code": code}
+
+
+@app.post("/api/admin/invites/{inv_id}/toggle")
+async def admin_toggle_invite(inv_id: str, request: Request):
+    check_super_admin(request)
+    inv = invites_col.find_one({"_id": ObjectId(inv_id)})
+    if inv:
+        invites_col.update_one({"_id": ObjectId(inv_id)}, {"$set": {"active": not inv.get("active", True)}})
+    return {"ok": True}
+
+
+@app.delete("/api/admin/invites/{inv_id}")
+async def admin_delete_invite(inv_id: str, request: Request):
+    check_super_admin(request)
+    invites_col.delete_one({"_id": ObjectId(inv_id)})
+    return {"ok": True}
+
+
+@app.post("/api/admin/users/{uid}/toggle-block")
+async def admin_toggle_user(uid: str, request: Request):
+    check_super_admin(request)
+    u = users_col.find_one({"_id": ObjectId(uid)})
+    if u:
+        users_col.update_one({"_id": ObjectId(uid)}, {"$set": {"blocked": not u.get("blocked", False)}})
+    return {"ok": True}
+
+
+@app.delete("/api/admin/users/{uid}")
+async def admin_delete_user(uid: str, request: Request):
+    check_super_admin(request)
+    users_col.delete_one({"_id": ObjectId(uid)})
+    rules_col.delete_many({"user_id": uid})
+    return {"ok": True}
+
+
+@app.post("/api/admin/config")
+async def admin_update_config(request: Request):
+    check_super_admin(request)
+    body = await request.json()
+    platform_col.update_one(
+        {"_id": "main"},
+        {"$set": {
+            "allow_signups": bool(body.get("allow_signups", True)),
+            "hero_badge": (body.get("hero_badge") or "").strip()
+        }},
+        upsert=True
+    )
+    return {"ok": True}
+
+
 # ---------------- AUTH & META OAUTH ----------------
 
 @app.post("/api/auth/signup")
 async def signup(request: Request):
+    cfg = platform_col.find_one({"_id": "main"}) if platform_col is not None else None
+    if cfg and not cfg.get("allow_signups", True):
+        raise HTTPException(status_code=403, detail="New activations are currently paused by admin.")
+
     body = await request.json()
     name = (body.get("name") or "").strip()
     email = (body.get("email") or "").strip().lower()
@@ -92,31 +224,30 @@ async def signup(request: Request):
     if users_col.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    tier = "VIP Unlimited"
-    is_master = (invite_code == MASTER_INVITE_CODE)
-    if not is_master:
-        inv = invites_col.find_one({"code": invite_code}) if invites_col is not None else None
-        if not inv or inv.get("used_count", 0) >= inv.get("max_uses", 1):
-            raise HTTPException(status_code=403, detail="Invalid or already-used Invite Code. Contact admin for access.")
-        tier = inv.get("tier", "VIP Unlimited")
-        invites_col.update_one({"_id": inv["_id"]}, {"$inc": {"used_count": 1}})
+    inv = invites_col.find_one({"code": invite_code}) if invites_col is not None else None
+    if not inv or not inv.get("active", True) or inv.get("used_count", 0) >= inv.get("max_uses", 1):
+        raise HTTPException(status_code=403, detail="Invalid, expired, or already-used Invite Code.")
+
+    invites_col.update_one({"_id": inv["_id"]}, {"$inc": {"used_count": 1}})
+    tier = inv.get("tier", "VIP Unlimited")
 
     token = secrets.token_hex(24)
-    is_first_master = is_master and (users_col.count_documents({"ig_user_id": DEFAULT_IG_USER_ID}) == 0)
+    is_master = (invite_code == "DRAGONMASTER2026") and (users_col.count_documents({"ig_user_id": DEFAULT_IG_USER_ID}) == 0)
     doc = {
         "name": name,
         "email": email,
         "password_hash": hash_pwd(password),
         "session_token": token,
         "tier": tier,
-        "ig_user_id": DEFAULT_IG_USER_ID if is_first_master else "",
-        "ig_username": "dragoncj_official" if is_first_master else "",
-        "ig_access_token": DEFAULT_PAGE_TOKEN if is_first_master else "",
+        "blocked": False,
+        "ig_user_id": DEFAULT_IG_USER_ID if is_master else "",
+        "ig_username": "dragoncj_official" if is_master else "",
+        "ig_access_token": DEFAULT_PAGE_TOKEN if is_master else "",
         "created_at": datetime.now(timezone.utc).isoformat()
     }
     res = users_col.insert_one(doc)
     uid = str(res.inserted_id)
-    if is_first_master:
+    if is_master:
         rules_col.update_many({"user_id": {"$exists": False}}, {"$set": {"user_id": uid}})
     settings_col.update_one(
         {"_id": uid},
@@ -141,6 +272,8 @@ async def login(request: Request):
     user = users_col.find_one({"email": email, "password_hash": hash_pwd(password)})
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
+    if user.get("blocked"):
+        raise HTTPException(status_code=403, detail="Account suspended. Contact admin.")
     token = secrets.token_hex(24)
     users_col.update_one({"_id": user["_id"]}, {"$set": {"session_token": token}})
     return {"token": token, "name": user.get("name", "Creator")}
@@ -168,12 +301,7 @@ async def ig_oauth_callback(code: str = "", state: str = ""):
     async with httpx.AsyncClient() as http:
         t_res = await http.get(
             "https://graph.facebook.com/v21.0/oauth/access_token",
-            params={
-                "client_id": META_APP_ID,
-                "client_secret": META_APP_SECRET,
-                "redirect_uri": redirect_uri,
-                "code": code
-            }
+            params={"client_id": META_APP_ID, "client_secret": META_APP_SECRET, "redirect_uri": redirect_uri, "code": code}
         )
         short_token = t_res.json().get("access_token")
         if not short_token:
@@ -181,12 +309,7 @@ async def ig_oauth_callback(code: str = "", state: str = ""):
 
         ll_res = await http.get(
             "https://graph.facebook.com/v21.0/oauth/access_token",
-            params={
-                "grant_type": "fb_exchange_token",
-                "client_id": META_APP_ID,
-                "client_secret": META_APP_SECRET,
-                "fb_exchange_token": short_token
-            }
+            params={"grant_type": "fb_exchange_token", "client_id": META_APP_ID, "client_secret": META_APP_SECRET, "fb_exchange_token": short_token}
         )
         long_token = ll_res.json().get("access_token", short_token)
 
@@ -234,6 +357,8 @@ async def handle_webhook(request: Request):
         for entry in data.get("entry", []):
             target_ig_id = str(entry.get("id") or DEFAULT_IG_USER_ID)
             owner = users_col.find_one({"ig_user_id": target_ig_id}) if users_col is not None else None
+            if owner and owner.get("blocked"):
+                continue
             owner_id = str(owner["_id"]) if owner else "default"
             access_token = (owner.get("ig_access_token") if owner else None) or DEFAULT_PAGE_TOKEN
 
@@ -274,7 +399,7 @@ async def handle_webhook(request: Request):
                     if sent_col is not None and sent_col.find_one({"key": dedup_key}):
                         continue
 
-                    dm_status, dm_resp = await send_private_dm(target_ig_id, access_token, comment_id, matched_rule["dm_message"])
+                    dm_status, _ = await send_private_dm(target_ig_id, access_token, comment_id, matched_rule["dm_message"])
 
                     cfg = settings_col.find_one({"_id": owner_id}) or settings_col.find_one({"_id": "global"})
                     if cfg and cfg.get("enable_public_reply", True):
@@ -315,7 +440,7 @@ async def reply_to_comment(token: str, comment_id: str, reply_text: str):
         return res.status_code
 
 
-# ---------------- USER DASHBOARD APIs ----------------
+# ---------------- CLIENT DASHBOARD APIs ----------------
 
 @app.get("/api/media")
 async def get_ig_media(request: Request):
@@ -425,7 +550,7 @@ async def save_settings(request: Request):
     return {"ok": True}
 
 
-# ---------------- APPLE-STYLE SAAS WEBSITE & PAGES ----------------
+# ---------------- FRONTEND PAGES ----------------
 
 LANDING_HTML = """<!DOCTYPE html>
 <html lang="en" class="scroll-smooth">
@@ -450,7 +575,6 @@ LANDING_HTML = """<!DOCTYPE html>
   </style>
 </head>
 <body>
-  <!-- Sticky Apple Frosted Nav -->
   <nav class="fixed top-0 inset-x-0 z-50 glass border-b border-white/5">
     <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
       <a href="/" class="font-semibold tracking-tight text-base flex items-center gap-2">
@@ -469,12 +593,11 @@ LANDING_HTML = """<!DOCTYPE html>
     </div>
   </nav>
 
-  <!-- Hero Section -->
   <section class="relative pt-36 pb-24 px-6 text-center max-w-5xl mx-auto">
     <div class="absolute top-24 left-1/2 -translate-x-1/2 w-[540px] h-[260px] bg-indigo-600/20 blur-[130px] rounded-full pointer-events-none"></div>
     <div class="reveal inline-flex items-center gap-2 px-3.5 py-1 rounded-full glass text-[11px] text-zinc-300 mb-7">
       <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
-      Private Invite-Only Engine • Official Meta Graph API
+      __HERO_BADGE__
     </div>
     <h1 class="reveal text-5xl md:text-7xl font-bold tracking-tight leading-[1.05] hero-grad">
       Turn every comment.<br />Into an instant <span class="accent-grad">DM.</span>
@@ -492,7 +615,6 @@ LANDING_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Interactive iPhone Live Simulator -->
   <section id="demo" class="py-16 px-6 max-w-5xl mx-auto">
     <div class="reveal glass rounded-[2.5rem] p-8 md:p-14 grid md:grid-cols-2 gap-12 items-center">
       <div class="space-y-5">
@@ -508,7 +630,6 @@ LANDING_HTML = """<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- iPhone Mockup -->
       <div class="float-phone mx-auto w-full max-w-[310px] bg-zinc-950 border-[3px] border-zinc-800 rounded-[2.6rem] p-4 shadow-2xl">
         <div class="w-24 h-5 bg-black rounded-full mx-auto mb-4"></div>
         <div class="bg-zinc-900/90 rounded-2xl p-3.5 mb-3 border border-white/5">
@@ -526,7 +647,6 @@ LANDING_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Bento Grid Features -->
   <section id="features" class="py-20 px-6 max-w-6xl mx-auto">
     <div class="reveal text-center mb-14">
       <h2 class="text-3xl md:text-5xl font-bold tracking-tight">Engineered for scale.</h2>
@@ -556,7 +676,6 @@ LANDING_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Workflow Section -->
   <section id="workflow" class="py-16 px-6 max-w-5xl mx-auto">
     <div class="reveal glass rounded-[2.5rem] p-8 md:p-12 text-center space-y-8">
       <h2 class="text-3xl md:text-4xl font-bold tracking-tight">Live in 60 seconds.</h2>
@@ -583,14 +702,13 @@ LANDING_HTML = """<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Footer -->
   <footer class="border-t border-white/10 py-10 px-6 text-xs text-zinc-500 mt-12">
     <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
       <span>© 2026 DropDM • Private Automation Infrastructure</span>
       <div class="flex gap-6">
         <a href="/privacy" class="hover:text-zinc-300">Privacy Policy</a>
         <a href="/terms" class="hover:text-zinc-300">Terms of Service</a>
-        <a href="/login" class="hover:text-zinc-300">Client Login</a>
+        <a href="/admin" class="hover:text-zinc-300">Admin</a>
       </div>
     </div>
   </footer>
@@ -639,7 +757,7 @@ AUTH_HTML = """<!DOCTYPE html>
     <p id="authSub" class="text-xs text-zinc-400 mt-1 mb-6">Access your private Instagram automation studio</p>
 
     <div class="space-y-3">
-      <input id="inviteInput" type="text" placeholder="Private Invite Code (e.g. RAHILVIP)" class="hidden w-full bg-black/60 border border-amber-500/40 rounded-xl px-4 py-3 text-sm uppercase tracking-wider focus:outline-none focus:border-amber-400" />
+      <input id="inviteInput" type="text" placeholder="Private Invite Code" class="hidden w-full bg-black/60 border border-amber-500/40 rounded-xl px-4 py-3 text-sm uppercase tracking-wider focus:outline-none focus:border-amber-400" />
       <input id="nameInput" type="text" placeholder="Your Name / Brand" class="hidden w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
       <input id="emailInput" type="email" placeholder="Email address" class="w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
       <input id="pwdInput" type="password" placeholder="Password" class="w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
@@ -657,7 +775,7 @@ AUTH_HTML = """<!DOCTYPE html>
     let isSignup = window.location.pathname === "/signup";
     function renderMode() {
       document.getElementById("authTitle").innerText = isSignup ? "Activate VIP Access" : "Client Sign In";
-      document.getElementById("authSub").innerText = isSignup ? "Enter your single-use invite code to unlock unlimited Reels & Posts" : "Access your private Instagram automation studio";
+      document.getElementById("authSub").innerText = isSignup ? "Enter your private invite code to unlock unlimited Reels & Posts" : "Access your private Instagram automation studio";
       document.getElementById("inviteInput").classList.toggle("hidden", !isSignup);
       document.getElementById("nameInput").classList.toggle("hidden", !isSignup);
       document.getElementById("submitBtn").innerText = isSignup ? "Activate & Enter Studio" : "Sign In";
@@ -718,7 +836,6 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </nav>
 
   <main class="max-w-5xl mx-auto p-6 space-y-8">
-    <!-- Rule Builder -->
     <section class="glass rounded-3xl p-6 space-y-4">
       <div class="flex items-center justify-between">
         <h2 id="formTitle" class="text-base font-semibold">New Post / Reel Automation</h2>
@@ -747,13 +864,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- Active Rules -->
     <section class="space-y-3">
       <h2 class="text-base font-semibold">Your Active Automations</h2>
       <div id="rulesList" class="grid md:grid-cols-2 gap-4"></div>
     </section>
 
-    <!-- Public Reply Settings -->
     <section class="glass rounded-3xl p-6 space-y-4">
       <div class="flex items-center justify-between">
         <div>
@@ -766,7 +881,6 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <button onclick="saveSettings()" class="bg-zinc-800 hover:bg-zinc-700 px-5 py-2 rounded-full text-xs font-semibold">Save Reply Settings</button>
     </section>
 
-    <!-- Activity Logs -->
     <section class="glass rounded-3xl p-6">
       <h2 class="text-base font-semibold mb-4">Recent Auto-DM Activity</h2>
       <div class="overflow-x-auto">
@@ -894,6 +1008,196 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 </body>
 </html>"""
 
+SUPER_ADMIN_HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DropDM — Super Admin Control</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
+    .glass { background: rgba(24, 24, 27, 0.78); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.1); }
+  </style>
+</head>
+<body class="min-h-screen">
+  <!-- Login Gate -->
+  <div id="gateBox" class="min-h-screen flex items-center justify-center p-4">
+    <div class="glass rounded-3xl p-8 w-full max-w-sm shadow-2xl">
+      <a href="/" class="text-xs text-zinc-400 hover:text-white">← Back to DropDM</a>
+      <h1 class="text-2xl font-bold mt-4">Owner Admin Panel</h1>
+      <p class="text-xs text-zinc-400 mt-1 mb-6">Generate private invite keys & manage all users</p>
+      <input id="adminPwd" type="password" placeholder="Super Admin Password" class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-3 text-sm mb-4 focus:outline-none focus:border-indigo-500" />
+      <button onclick="unlockAdmin()" class="w-full bg-white text-black hover:bg-zinc-200 font-semibold py-3 rounded-full text-sm transition">Unlock Control Panel</button>
+      <p id="gateErr" class="text-red-400 text-xs mt-3 hidden">Wrong admin password bro!</p>
+    </div>
+  </div>
+
+  <!-- Admin Dashboard -->
+  <div id="panelBox" class="hidden max-w-6xl mx-auto p-6 space-y-8">
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
+      <div>
+        <h1 class="text-2xl font-bold flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+          DropDM Owner Control Panel
+        </h1>
+        <p class="text-xs text-zinc-400 mt-1">Create private invite codes, manage connected IG accounts & live settings</p>
+      </div>
+      <div class="flex gap-3">
+        <button onclick="loadAdmin()" class="glass hover:bg-white/10 px-4 py-2 rounded-full text-xs">Refresh</button>
+        <button onclick="lockAdmin()" class="text-xs text-zinc-400 hover:text-white px-3 py-2">Logout</button>
+      </div>
+    </header>
+
+    <!-- Generate New Private Invite Code -->
+    <section class="glass rounded-3xl p-6 space-y-4">
+      <h2 class="text-base font-semibold">Generate New Private Invite Key</h2>
+      <div class="grid md:grid-cols-4 gap-3">
+        <input id="newCode" type="text" placeholder="Custom Code (or leave blank)" class="bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm uppercase" />
+        <input id="newNote" type="text" placeholder="Client Name / Note (e.g. Rahil)" class="bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm" />
+        <input id="newUses" type="number" value="1" min="1" placeholder="Max Uses" class="bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm" />
+        <button onclick="createInvite()" class="bg-indigo-600 hover:bg-indigo-500 font-semibold rounded-xl text-sm py-2.5">+ Generate Key</button>
+      </div>
+
+      <div class="overflow-x-auto pt-2">
+        <table class="w-full text-left text-xs">
+          <thead class="text-zinc-400 border-b border-zinc-800">
+            <tr><th class="pb-3">Invite Code</th><th class="pb-3">Client / Note</th><th class="pb-3">Usage</th><th class="pb-3">Status</th><th class="pb-3">Actions</th></tr>
+          </thead>
+          <tbody id="invitesTable" class="divide-y divide-zinc-800/60"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Connected Users & Instagram Pages -->
+    <section class="glass rounded-3xl p-6 space-y-4">
+      <h2 class="text-base font-semibold">Registered Users & Connected Instagram Pages</h2>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="text-zinc-400 border-b border-zinc-800">
+            <tr><th class="pb-3">User</th><th class="pb-3">Instagram Page</th><th class="pb-3">Rules</th><th class="pb-3">DMs Sent</th><th class="pb-3">Status</th><th class="pb-3">Actions</th></tr>
+          </thead>
+          <tbody id="usersTable" class="divide-y divide-zinc-800/60"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Global Website Controls -->
+    <section class="glass rounded-3xl p-6 space-y-4">
+      <h2 class="text-base font-semibold">Live Website Settings (No Code Deploy Needed)</h2>
+      <div class="flex items-center justify-between">
+        <div>
+          <p class="text-sm font-medium">Allow New Invite Activations</p>
+          <p class="text-xs text-zinc-400">Turn OFF to pause all new signups instantly</p>
+        </div>
+        <input id="allowSignupsChk" type="checkbox" class="w-5 h-5 accent-indigo-500" />
+      </div>
+      <div>
+        <label class="block text-xs text-zinc-400 mb-1.5">Homepage Top Badge Text</label>
+        <input id="heroBadgeInput" type="text" class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm" />
+      </div>
+      <button onclick="savePlatformConfig()" class="bg-white text-black hover:bg-zinc-200 px-5 py-2.5 rounded-full text-xs font-semibold">Save Live Website Settings</button>
+    </section>
+  </div>
+
+  <script>
+    let sPwd = localStorage.getItem("dropdm_super_admin") || "";
+
+    async function adminApi(path, method = "GET", body = null) {
+      const opts = { method, headers: { "X-Super-Admin": sPwd, "Content-Type": "application/json" } };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(path, opts);
+      if (res.status === 401) { lockAdmin(); throw new Error("Unauthorized"); }
+      return res.json();
+    }
+
+    async function unlockAdmin() {
+      sPwd = document.getElementById("adminPwd").value;
+      try {
+        await loadAdmin();
+        localStorage.setItem("dropdm_super_admin", sPwd);
+        document.getElementById("gateBox").classList.add("hidden");
+        document.getElementById("panelBox").classList.remove("hidden");
+      } catch {
+        document.getElementById("gateErr").classList.remove("hidden");
+      }
+    }
+
+    function lockAdmin() {
+      localStorage.removeItem("dropdm_super_admin");
+      sPwd = "";
+      document.getElementById("panelBox").classList.add("hidden");
+      document.getElementById("gateBox").classList.remove("hidden");
+    }
+
+    async function loadAdmin() {
+      const data = await adminApi("/api/admin/overview");
+      document.getElementById("invitesTable").innerHTML = data.invites.map(i => `
+        <tr>
+          <td class="py-3 font-mono font-bold text-amber-300">${i.code}</td>
+          <td class="py-3 text-zinc-300">${i.note}</td>
+          <td class="py-3">${i.used_count} / ${i.max_uses}</td>
+          <td class="py-3">${i.active && i.used_count < i.max_uses ? '<span class="text-emerald-400">Available</span>' : '<span class="text-zinc-500">Used / Paused</span>'}</td>
+          <td class="py-3 space-x-3">
+            <button onclick="copyCode('${i.code}')" class="text-indigo-400 hover:underline">Copy</button>
+            <button onclick="toggleInvite('${i.id}')" class="text-zinc-300 hover:underline">${i.active ? 'Disable' : 'Enable'}</button>
+            <button onclick="deleteInvite('${i.id}')" class="text-red-400 hover:underline">Delete</button>
+          </td>
+        </tr>
+      `).join("");
+
+      document.getElementById("usersTable").innerHTML = data.users.map(u => `
+        <tr>
+          <td class="py-3"><div class="font-semibold">${u.name}</div><div class="text-zinc-500">${u.email}</div></td>
+          <td class="py-3 text-indigo-300">${u.ig_username !== 'Not Connected' ? '@' + u.ig_username : '<span class="text-zinc-500">Not Connected</span>'}</td>
+          <td class="py-3">${u.rules_count}</td>
+          <td class="py-3">${u.dms_sent}</td>
+          <td class="py-3">${u.blocked ? '<span class="text-red-400">Blocked</span>' : '<span class="text-emerald-400">Active</span>'}</td>
+          <td class="py-3 space-x-3">
+            <button onclick="toggleUser('${u.id}')" class="text-amber-300 hover:underline">${u.blocked ? 'Unblock' : 'Suspend'}</button>
+            <button onclick="deleteUser('${u.id}')" class="text-red-400 hover:underline">Delete</button>
+          </td>
+        </tr>
+      `).join("");
+
+      document.getElementById("allowSignupsChk").checked = data.config.allow_signups;
+      document.getElementById("heroBadgeInput").value = data.config.hero_badge;
+    }
+
+    function copyCode(c) { navigator.clipboard.writeText(c); alert("Copied: " + c); }
+
+    async function createInvite() {
+      const code = document.getElementById("newCode").value;
+      const note = document.getElementById("newNote").value;
+      const max_uses = document.getElementById("newUses").value;
+      const res = await adminApi("/api/admin/invites", "POST", { code, note, max_uses });
+      document.getElementById("newCode").value = "";
+      document.getElementById("newNote").value = "";
+      alert("Created Invite Key: " + res.code);
+      loadAdmin();
+    }
+
+    async function toggleInvite(id) { await adminApi(`/api/admin/invites/${id}/toggle`, "POST"); loadAdmin(); }
+    async function deleteInvite(id) { if (confirm("Delete invite key?")) { await adminApi(`/api/admin/invites/${id}`, "DELETE"); loadAdmin(); } }
+    async function toggleUser(id) { await adminApi(`/api/admin/users/${id}/toggle-block`, "POST"); loadAdmin(); }
+    async function deleteUser(id) { if (confirm("Delete user & rules?")) { await adminApi(`/api/admin/users/${id}`, "DELETE"); loadAdmin(); } }
+
+    async function savePlatformConfig() {
+      await adminApi("/api/admin/config", "POST", {
+        allow_signups: document.getElementById("allowSignupsChk").checked,
+        hero_badge: document.getElementById("heroBadgeInput").value
+      });
+      alert("Live website settings updated!");
+    }
+
+    if (sPwd) {
+      document.getElementById("adminPwd").value = sPwd;
+      unlockAdmin();
+    }
+  </script>
+</body>
+</html>"""
+
 LEGAL_HTML = """<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>DropDM — Legal</title><script src="https://cdn.tailwindcss.com"></script></head>
@@ -908,7 +1212,9 @@ LEGAL_HTML = """<!DOCTYPE html>
 
 @app.get("/", response_class=HTMLResponse)
 async def landing_page():
-    return LANDING_HTML
+    cfg = platform_col.find_one({"_id": "main"}) if platform_col is not None else None
+    badge = (cfg.get("hero_badge") if cfg else None) or "Private Invite-Only Engine • Official Meta Graph API"
+    return LANDING_HTML.replace("__HERO_BADGE__", badge)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -924,6 +1230,11 @@ async def signup_page():
 @app.get("/dashboard", response_class=HTMLResponse)
 async def dashboard_page():
     return DASHBOARD_HTML
+
+
+@app.get("/admin", response_class=HTMLResponse)
+async def super_admin_page():
+    return SUPER_ADMIN_HTML
 
 
 @app.get("/privacy", response_class=HTMLResponse)
