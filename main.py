@@ -550,662 +550,908 @@ async def save_settings(request: Request):
     return {"ok": True}
 
 
-# ---------------- FRONTEND PAGES ----------------
+# ---------------- SHARED LUXURY DESIGN SYSTEM ----------------
 
-LANDING_HTML = """<!DOCTYPE html>
-<html lang="en" class="scroll-smooth">
-<head>
+PREMIUM_HEAD = """
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DropDM — Private Instagram Automation Engine</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
   <style>
-    body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; overflow-x: hidden; }
-    .glass { background: rgba(22, 22, 24, 0.72); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.09); }
-    .hero-grad { background: linear-gradient(180deg, #ffffff 0%, #a1a1aa 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .accent-grad { background: linear-gradient(135deg, #6366f1 0%, #ec4899 50%, #f59e0b 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    .reveal { opacity: 0; transform: translateY(32px) scale(0.98); transition: all 0.9s cubic-bezier(0.16, 1, 0.3, 1); }
-    .reveal.visible { opacity: 1; transform: translateY(0) scale(1); }
-    .bento-card { transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.4s ease; }
-    .bento-card:hover { transform: translateY(-6px) scale(1.01); border-color: rgba(255,255,255,0.22); }
-    @keyframes floatSlow { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-10px); } }
-    .float-phone { animation: floatSlow 6s ease-in-out infinite; }
-    @keyframes popIn { 0% { opacity: 0; transform: translateY(12px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
-    .msg-pop { animation: popIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    :root {
+      --bg: #050507;
+      --surface: rgba(17, 17, 22, 0.68);
+      --border: rgba(255, 255, 255, 0.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      background-color: var(--bg);
+      color: #f4f4f6;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    /* Architectural Grid + Aurora Orbs */
+    .bg-grid {
+      background-image: linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+                        linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+      background-size: 56px 56px;
+    }
+    .aurora {
+      position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+    }
+    .orb {
+      position: absolute; border-radius: 9999px; filter: blur(130px); opacity: 0.42;
+      animation: drift 16s ease-in-out infinite alternate;
+    }
+    .orb-1 { width: 520px; height: 520px; background: radial-gradient(circle, #6366f1, transparent 70%); top: -140px; left: -100px; }
+    .orb-2 { width: 480px; height: 480px; background: radial-gradient(circle, #ec4899, transparent 70%); top: 20%; right: -140px; animation-delay: -5s; }
+    .orb-3 { width: 420px; height: 420px; background: radial-gradient(circle, #f59e0b, transparent 70%); bottom: -160px; left: 30%; opacity: 0.22; animation-delay: -10s; }
+    @keyframes drift {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(40px, 30px) scale(1.12); }
+    }
+    /* Luxury Glass + Mouse Spotlight */
+    .lux-card {
+      position: relative;
+      background: linear-gradient(180deg, rgba(26,26,34,0.72) 0%, rgba(12,12,16,0.85) 100%);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255,255,255,0.09);
+      box-shadow: 0 24px 60px -15px rgba(0,0,0,0.75), inset 0 1px 0 0 rgba(255,255,255,0.08);
+      transition: transform 0.55s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.4s ease, box-shadow 0.5s ease;
+    }
+    .lux-card::before {
+      content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+      background: radial-gradient(500px circle at var(--mx, 50%) var(--my, 0%), rgba(255,255,255,0.07), transparent 45%);
+      opacity: 0; transition: opacity 0.4s ease;
+    }
+    .lux-card:hover::before { opacity: 1; }
+    .lux-hover:hover {
+      transform: translateY(-5px);
+      border-color: rgba(255,255,255,0.2);
+      box-shadow: 0 32px 70px -15px rgba(99,102,241,0.18), inset 0 1px 0 0 rgba(255,255,255,0.14);
+    }
+    /* Shimmer Primary CTA */
+    .btn-prime {
+      position: relative; overflow: hidden;
+      background: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
+      color: #09090b; font-weight: 600;
+      box-shadow: 0 10px 30px -6px rgba(255,255,255,0.25);
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.35s ease;
+    }
+    .btn-prime:hover { transform: translateY(-2px) scale(1.015); box-shadow: 0 16px 38px -6px rgba(255,255,255,0.35); }
+    .btn-prime::after {
+      content: ""; position: absolute; top: 0; left: -120%; width: 60%; height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.8), transparent);
+      transform: skewX(-20deg); transition: left 0.7s ease;
+    }
+    .btn-prime:hover::after { left: 160%; }
+    /* Inputs */
+    .lux-input {
+      background: rgba(8, 8, 12, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+    }
+    .lux-input:focus {
+      outline: none;
+      border-color: #818cf8;
+      background: rgba(12, 12, 18, 0.95);
+      box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+    }
+    /* Staggered Spring Animations */
+    .stagger { opacity: 0; transform: translateY(26px) scale(0.985); transition: opacity 0.85s cubic-bezier(0.16, 1, 0.3, 1), transform 0.85s cubic-bezier(0.16, 1, 0.3, 1); }
+    .stagger.in { opacity: 1; transform: translateY(0) scale(1); }
+    .hero-title { background: linear-gradient(180deg, #ffffff 25%, #8e8e98 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .grad-text { background: linear-gradient(135deg, #818cf8 0%, #f472b6 50%, #fbbf24 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    @keyframes floatPhone { 0%, 100% { transform: translateY(0px) rotate(0deg); } 50% { transform: translateY(-12px) rotate(0.6deg); } }
+    .phone-float { animation: floatPhone 7s ease-in-out infinite; }
+    @keyframes msgSlide { 0% { opacity: 0; transform: translateY(14px) scale(0.93); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+    .msg-anim { animation: msgSlide 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    /* Toast */
+    #toast { position: fixed; bottom: 24px; right: 24px; z-index: 9999; transform: translateY(120%); opacity: 0; transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+    #toast.show { transform: translateY(0); opacity: 1; }
   </style>
+"""
+
+PREMIUM_SCRIPTS = """
+  <div id="toast" class="lux-card px-4 py-3 rounded-2xl text-xs font-medium text-white flex items-center gap-2.5 border border-indigo-500/30">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastMsg">Done</span>
+  </div>
+  <script>
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      document.getElementById("toastMsg").textContent = msg;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 2600);
+    }
+    const io = new IntersectionObserver(entries => {
+      entries.forEach((e, idx) => {
+        if (e.isIntersecting) {
+          setTimeout(() => e.target.classList.add("in"), idx * 70);
+        }
+      });
+    }, { threshold: 0.08 });
+    document.querySelectorAll(".stagger").forEach(el => io.observe(el));
+
+    document.addEventListener("mousemove", e => {
+      document.querySelectorAll(".lux-card").forEach(card => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty("--mx", (e.clientX - r.left) + "px");
+        card.style.setProperty("--my", (e.clientY - r.top) + "px");
+      });
+    });
+  </script>
+"""
+
+
+# ---------------- FRONTEND PAGES ----------------
+
+LANDING_HTML = f"""<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <title>DropDM — Private Instagram Automation Studio</title>
+  {PREMIUM_HEAD}
 </head>
-<body>
-  <nav class="fixed top-0 inset-x-0 z-50 glass border-b border-white/5">
-    <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-      <a href="/" class="font-semibold tracking-tight text-base flex items-center gap-2">
-        <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-indigo-500 to-pink-500"></span>
-        DropDM
+<body class="bg-grid">
+  <div class="aurora"><div class="orb orb-1"></div><div class="orb orb-2"></div><div class="orb orb-3"></div></div>
+
+  <!-- Floating Glass Navbar -->
+  <nav class="fixed top-4 inset-x-0 z-50 px-4">
+    <div class="max-w-5xl mx-auto lux-card rounded-full px-6 h-14 flex items-center justify-between">
+      <a href="/" class="font-bold tracking-tight text-sm flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-xl bg-gradient-to-tr from-indigo-500 via-pink-500 to-amber-400 flex items-center justify-center text-white text-xs font-black shadow-lg shadow-indigo-500/30">D</span>
+        <span>DropDM</span>
       </a>
-      <div class="hidden md:flex items-center gap-8 text-xs text-zinc-400">
-        <a href="#demo" class="hover:text-white transition">Live Simulator</a>
-        <a href="#features" class="hover:text-white transition">Capabilities</a>
-        <a href="#workflow" class="hover:text-white transition">Workflow</a>
+      <div class="hidden md:flex items-center gap-8 text-xs font-medium text-zinc-400">
+        <a href="#simulator" class="hover:text-white transition">Live Engine</a>
+        <a href="#capabilities" class="hover:text-white transition">Architecture</a>
+        <a href="#workflow" class="hover:text-white transition">Onboarding</a>
       </div>
-      <div class="flex items-center gap-3">
-        <a href="/login" class="text-xs text-zinc-300 hover:text-white px-3 py-1.5 transition">Client Login</a>
-        <a href="/signup" class="bg-white text-black hover:bg-zinc-200 text-xs font-semibold px-4 py-1.5 rounded-full transition">Activate Invite</a>
+      <div class="flex items-center gap-2.5">
+        <a href="/login" class="text-xs font-medium text-zinc-300 hover:text-white px-3.5 py-2 rounded-full hover:bg-white/5 transition">Client Login</a>
+        <a href="/signup" class="btn-prime text-xs px-4 py-2 rounded-full">Activate Key</a>
       </div>
     </div>
   </nav>
 
-  <section class="relative pt-36 pb-24 px-6 text-center max-w-5xl mx-auto">
-    <div class="absolute top-24 left-1/2 -translate-x-1/2 w-[540px] h-[260px] bg-indigo-600/20 blur-[130px] rounded-full pointer-events-none"></div>
-    <div class="reveal inline-flex items-center gap-2 px-3.5 py-1 rounded-full glass text-[11px] text-zinc-300 mb-7">
-      <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
+  <!-- Hero -->
+  <section class="relative z-10 pt-40 pb-24 px-6 text-center max-w-5xl mx-auto">
+    <div class="stagger inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full lux-card text-[11px] font-medium text-zinc-300 mb-8">
+      <span class="relative flex h-2 w-2">
+        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+        <span class="relative inline-flex rounded-full h-2 w-2 bg-amber-400"></span>
+      </span>
       __HERO_BADGE__
     </div>
-    <h1 class="reveal text-5xl md:text-7xl font-bold tracking-tight leading-[1.05] hero-grad">
-      Turn every comment.<br />Into an instant <span class="accent-grad">DM.</span>
+
+    <h1 class="stagger text-5xl sm:text-7xl md:text-[5.25rem] font-extrabold tracking-tight leading-[1.03] hero-title">
+      Every comment.<br />An instant <span class="grad-text">private DM.</span>
     </h1>
-    <p class="reveal text-zinc-400 text-base md:text-xl max-w-2xl mx-auto mt-6 font-normal leading-relaxed">
-      Lock custom links to unlimited individual Reels and Posts. When followers comment your keyword, DropDM delivers the link and replies publicly in under a second.
+
+    <p class="stagger text-zinc-400 text-base md:text-xl max-w-2xl mx-auto mt-7 font-normal leading-relaxed">
+      Precision automation built for high-growth creators & brands. Lock dedicated links to individual Reels, boost engagement with rotating public replies, and capture leads 24/7.
     </p>
-    <div class="reveal mt-9 flex flex-wrap items-center justify-center gap-4">
-      <a href="/signup" class="bg-white text-black hover:bg-zinc-200 font-semibold text-sm px-7 py-3.5 rounded-full transition shadow-lg shadow-white/10">
-        Enter Invite Code →
-      </a>
-      <a href="#demo" class="glass hover:bg-white/10 text-sm font-medium px-7 py-3.5 rounded-full transition">
-        Try Interactive Demo ↓
-      </a>
+
+    <div class="stagger mt-10 flex flex-wrap items-center justify-center gap-4">
+      <a href="/signup" class="btn-prime text-sm px-8 py-4 rounded-full">Enter Private Invite Key →</a>
+      <a href="#simulator" class="lux-card lux-hover text-sm font-medium px-8 py-4 rounded-full text-zinc-200">Experience Live Demo</a>
+    </div>
+
+    <!-- Trust Metrics Strip -->
+    <div class="stagger grid grid-cols-3 gap-4 max-w-2xl mx-auto mt-16 pt-10 border-t border-white/10">
+      <div>
+        <div class="text-2xl md:text-3xl font-bold text-white">&lt; 0.8s</div>
+        <div class="text-[11px] text-zinc-500 mt-1 uppercase tracking-wider">Webhook Latency</div>
+      </div>
+      <div>
+        <div class="text-2xl md:text-3xl font-bold grad-text">Unlimited</div>
+        <div class="text-[11px] text-zinc-500 mt-1 uppercase tracking-wider">Posts & Reels</div>
+      </div>
+      <div>
+        <div class="text-2xl md:text-3xl font-bold text-white">100%</div>
+        <div class="text-[11px] text-zinc-500 mt-1 uppercase tracking-wider">Official Graph API</div>
+      </div>
     </div>
   </section>
 
-  <section id="demo" class="py-16 px-6 max-w-5xl mx-auto">
-    <div class="reveal glass rounded-[2.5rem] p-8 md:p-14 grid md:grid-cols-2 gap-12 items-center">
-      <div class="space-y-5">
-        <span class="text-xs font-semibold uppercase tracking-widest text-indigo-400">Interactive Preview</span>
-        <h2 class="text-3xl md:text-4xl font-bold tracking-tight">See it trigger in real time.</h2>
+  <!-- Interactive iPhone Simulator -->
+  <section id="simulator" class="relative z-10 py-16 px-6 max-w-5xl mx-auto">
+    <div class="stagger lux-card rounded-[2.5rem] p-8 md:p-14 grid md:grid-cols-2 gap-12 items-center">
+      <div class="space-y-6">
+        <div class="inline-block text-[11px] font-semibold uppercase tracking-[0.2em] text-indigo-400">Real-Time Simulation</div>
+        <h2 class="text-3xl md:text-4xl font-bold tracking-tight leading-tight">Watch automation fire in milliseconds.</h2>
         <p class="text-sm text-zinc-400 leading-relaxed">
-          Click any keyword below to simulate a follower commenting on your Reel. Watch how DropDM instantly sends the private DM and posts a public reply.
+          Tap any keyword below to simulate a follower commenting on your Reel. See how DropDM dispatches a personalized DM while posting an algorithm-boosting public reply.
         </p>
-        <div class="flex flex-wrap gap-2.5 pt-2">
-          <button onclick="triggerSim('LINK')" class="bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold px-4 py-2.5 rounded-full transition">Comment "LINK"</button>
-          <button onclick="triggerSim('PRICE')" class="glass hover:bg-white/10 text-xs font-semibold px-4 py-2.5 rounded-full transition">Comment "PRICE"</button>
-          <button onclick="triggerSim('DROP')" class="glass hover:bg-white/10 text-xs font-semibold px-4 py-2.5 rounded-full transition">Comment "DROP"</button>
+        <div class="flex flex-wrap gap-3 pt-1">
+          <button onclick="runSim('LINK')" class="btn-prime text-xs px-5 py-3 rounded-full">Comment "LINK"</button>
+          <button onclick="runSim('PRICE')" class="lux-card lux-hover text-xs font-semibold px-5 py-3 rounded-full">Comment "PRICE"</button>
+          <button onclick="runSim('VIP')" class="lux-card lux-hover text-xs font-semibold px-5 py-3 rounded-full">Comment "VIP"</button>
         </div>
       </div>
 
-      <div class="float-phone mx-auto w-full max-w-[310px] bg-zinc-950 border-[3px] border-zinc-800 rounded-[2.6rem] p-4 shadow-2xl">
-        <div class="w-24 h-5 bg-black rounded-full mx-auto mb-4"></div>
-        <div class="bg-zinc-900/90 rounded-2xl p-3.5 mb-3 border border-white/5">
-          <div class="flex items-center gap-2 mb-2">
-            <div class="w-6 h-6 rounded-full bg-gradient-to-tr from-amber-500 to-pink-600"></div>
-            <span class="text-xs font-semibold">@your_brand</span>
-            <span class="text-[10px] text-zinc-500 ml-auto">Reel</span>
+      <!-- Pro iPhone Frame -->
+      <div class="phone-float mx-auto w-full max-w-[320px] rounded-[2.8rem] p-3 bg-gradient-to-b from-zinc-700/40 to-zinc-900/90 border border-white/15 shadow-2xl">
+        <div class="bg-[#08080b] rounded-[2.3rem] p-4 border border-white/5">
+          <div class="w-24 h-5 bg-black rounded-full mx-auto mb-4 border border-white/5"></div>
+          <div class="bg-zinc-900/90 rounded-2xl p-3.5 mb-3.5 border border-white/10">
+            <div class="flex items-center gap-2.5 mb-2">
+              <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-amber-500 via-pink-500 to-indigo-500 p-[1.5px]">
+                <div class="w-full h-full bg-black rounded-full"></div>
+              </div>
+              <div>
+                <div class="text-xs font-semibold leading-none">@your_brand</div>
+                <div class="text-[10px] text-zinc-500 mt-0.5">Original Reel</div>
+              </div>
+              <span class="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-medium">Live</span>
+            </div>
+            <p class="text-xs text-zinc-300 leading-relaxed">Comment <span class="text-indigo-400 font-semibold">"LINK"</span> below and I’ll DM you the private brochure instantly!</p>
           </div>
-          <p class="text-xs text-zinc-300">Comment <span class="text-indigo-400 font-semibold">"LINK"</span> below and I’ll DM you the direct details!</p>
-        </div>
-        <div id="simFeed" class="space-y-2.5 min-h-[190px] flex flex-col justify-end text-xs">
-          <div class="text-center text-[11px] text-zinc-500 py-8">Tap a keyword button to test →</div>
+          <div id="simFeed" class="space-y-2.5 min-h-[205px] flex flex-col justify-end text-xs">
+            <div class="text-center text-[11px] text-zinc-500 py-10">Select a keyword trigger to preview →</div>
+          </div>
         </div>
       </div>
     </div>
   </section>
 
-  <section id="features" class="py-20 px-6 max-w-6xl mx-auto">
-    <div class="reveal text-center mb-14">
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight">Engineered for scale.</h2>
-      <p class="text-zinc-400 text-sm md:text-base mt-3">Unlimited Posts & Reels. Built for high-converting creator & brand funnels.</p>
+  <!-- Bento Capabilities -->
+  <section id="capabilities" class="relative z-10 py-20 px-6 max-w-6xl mx-auto">
+    <div class="stagger text-center mb-14">
+      <h2 class="text-3xl md:text-5xl font-bold tracking-tight">Built like a flagship instrument.</h2>
+      <p class="text-zinc-400 text-sm md:text-base mt-3">Zero clutter. Pure conversion speed across every single Reel and Post.</p>
     </div>
     <div class="grid md:grid-cols-3 gap-5">
-      <div class="reveal bento-card glass rounded-3xl p-7 md:col-span-2">
-        <span class="text-xs text-indigo-400 font-semibold">Unlimited Reel-Locked Triggers</span>
-        <h3 class="text-xl font-bold mt-2">Unique automation for every single Reel & Post.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Select any post or Reel directly from your live Instagram feed picker and bind custom keywords and DM links with zero cross-triggering.</p>
+      <div class="stagger lux-card lux-hover rounded-3xl p-8 md:col-span-2">
+        <div class="w-10 h-10 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400 font-bold mb-5">01</div>
+        <h3 class="text-xl font-bold">Per-Reel & Per-Post Precision Locking</h3>
+        <p class="text-xs text-zinc-400 mt-2.5 leading-relaxed max-w-xl">Pick any specific Reel or Post directly from your live Instagram media feed and attach isolated keywords & DM funnels—no accidental cross-triggers on older content.</p>
       </div>
-      <div class="reveal bento-card glass rounded-3xl p-7">
-        <span class="text-xs text-pink-400 font-semibold">Sub-Second Webhook</span>
-        <h3 class="text-xl font-bold mt-2">Instant delivery.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Powered by async FastAPI webhooks—your prospect gets the DM while still watching your Reel.</p>
+      <div class="stagger lux-card lux-hover rounded-3xl p-8">
+        <div class="w-10 h-10 rounded-2xl bg-pink-500/15 border border-pink-500/30 flex items-center justify-center text-pink-400 font-bold mb-5">02</div>
+        <h3 class="text-xl font-bold">Sub-Second Webhooks</h3>
+        <p class="text-xs text-zinc-400 mt-2.5 leading-relaxed">Async FastAPI architecture delivers your DM while the viewer is still watching your Reel.</p>
       </div>
-      <div class="reveal bento-card glass rounded-3xl p-7">
-        <span class="text-xs text-amber-400 font-semibold">Smart Deduplication</span>
-        <h3 class="text-xl font-bold mt-2">Zero spam loops.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Automatically prevents duplicate DMs if a user comments multiple times on the same post.</p>
+      <div class="stagger lux-card lux-hover rounded-3xl p-8">
+        <div class="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 font-bold mb-5">03</div>
+        <h3 class="text-xl font-bold">Anti-Spam Deduplication</h3>
+        <p class="text-xs text-zinc-400 mt-2.5 leading-relaxed">Intelligent state tracking ensures a follower receives one clean DM per post even if they comment repeatedly.</p>
       </div>
-      <div class="reveal bento-card glass rounded-3xl p-7 md:col-span-2">
-        <span class="text-xs text-emerald-400 font-semibold">Algorithm Boost</span>
-        <h3 class="text-xl font-bold mt-2">Rotating public comment replies.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Automatically replies publicly under each comment with natural variations—doubling engagement signals and pushing Reels higher.</p>
+      <div class="stagger lux-card lux-hover rounded-3xl p-8 md:col-span-2">
+        <div class="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 font-bold mb-5">04</div>
+        <h3 class="text-xl font-bold">Algorithm-Boosting Public Comment Replies</h3>
+        <p class="text-xs text-zinc-400 mt-2.5 leading-relaxed max-w-xl">Automatically posts natural, rotating public replies underneath every triggered comment—doubling your comment velocity and signaling the Instagram Explore algorithm.</p>
       </div>
     </div>
   </section>
 
-  <section id="workflow" class="py-16 px-6 max-w-5xl mx-auto">
-    <div class="reveal glass rounded-[2.5rem] p-8 md:p-12 text-center space-y-8">
-      <h2 class="text-3xl md:text-4xl font-bold tracking-tight">Live in 60 seconds.</h2>
+  <!-- Onboarding Steps -->
+  <section id="workflow" class="relative z-10 py-16 px-6 max-w-5xl mx-auto">
+    <div class="stagger lux-card rounded-[2.5rem] p-8 md:p-14 text-center space-y-10">
+      <div>
+        <h2 class="text-3xl md:text-4xl font-bold tracking-tight">Activated in 60 seconds.</h2>
+        <p class="text-xs text-zinc-400 mt-2">Official Meta OAuth — your Instagram password never touches our servers.</p>
+      </div>
       <div class="grid md:grid-cols-3 gap-6 text-left">
-        <div class="bg-black/40 border border-white/5 rounded-2xl p-6">
-          <div class="text-xs font-bold text-indigo-400 mb-2">STEP 01</div>
-          <h3 class="font-semibold text-base">Connect Instagram</h3>
-          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">One-click official Meta login connects your Business or Creator page securely.</p>
+        <div class="bg-black/50 border border-white/10 rounded-2xl p-6">
+          <span class="mono text-[11px] text-indigo-400 font-semibold">STEP 01</span>
+          <h3 class="font-semibold text-base mt-2">Redeem Invite Key</h3>
+          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Unlock your private VIP workspace using your single-use activation code.</p>
         </div>
-        <div class="bg-black/40 border border-white/5 rounded-2xl p-6">
-          <div class="text-xs font-bold text-pink-400 mb-2">STEP 02</div>
-          <h3 class="font-semibold text-base">Lock Posts & Reels</h3>
-          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Pick unlimited Reels or Posts and configure dedicated keywords & DM responses.</p>
+        <div class="bg-black/50 border border-white/10 rounded-2xl p-6">
+          <span class="mono text-[11px] text-pink-400 font-semibold">STEP 02</span>
+          <h3 class="font-semibold text-base mt-2">One-Click Meta Login</h3>
+          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Authorize your Instagram Business or Creator account via official Meta OAuth.</p>
         </div>
-        <div class="bg-black/40 border border-white/5 rounded-2xl p-6">
-          <div class="text-xs font-bold text-emerald-400 mb-2">STEP 03</div>
-          <h3 class="font-semibold text-base">24/7 Lead Capture</h3>
-          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Every comment converts into a private DM conversation automatically around the clock.</p>
+        <div class="bg-black/50 border border-white/10 rounded-2xl p-6">
+          <span class="mono text-[11px] text-emerald-400 font-semibold">STEP 03</span>
+          <h3 class="font-semibold text-base mt-2">Automate Unlimited Reels</h3>
+          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Select Reels, bind keywords, and watch DMs & comment replies fire 24/7.</p>
         </div>
       </div>
-      <div class="pt-2">
-        <a href="/login" class="inline-block bg-white text-black hover:bg-zinc-200 font-semibold text-sm px-8 py-3.5 rounded-full transition">Open Client Studio →</a>
+      <div>
+        <a href="/login" class="btn-prime inline-block text-sm px-9 py-4 rounded-full">Enter Client Studio →</a>
       </div>
     </div>
   </section>
 
-  <footer class="border-t border-white/10 py-10 px-6 text-xs text-zinc-500 mt-12">
+  <footer class="relative z-10 border-t border-white/10 py-10 px-6 text-xs text-zinc-500 mt-12">
     <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
       <span>© 2026 DropDM • Private Automation Infrastructure</span>
       <div class="flex gap-6">
-        <a href="/privacy" class="hover:text-zinc-300">Privacy Policy</a>
-        <a href="/terms" class="hover:text-zinc-300">Terms of Service</a>
-        <a href="/admin" class="hover:text-zinc-300">Admin</a>
+        <a href="/privacy" class="hover:text-zinc-300 transition">Privacy Policy</a>
+        <a href="/terms" class="hover:text-zinc-300 transition">Terms of Service</a>
+        <a href="/admin" class="hover:text-zinc-300 transition">Owner Panel</a>
       </div>
     </div>
   </footer>
 
+  {PREMIUM_SCRIPTS}
   <script>
-    const obs = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add("visible"); });
-    }, { threshold: 0.12 });
-    document.querySelectorAll(".reveal").forEach(el => obs.observe(el));
-
-    const repliesMap = {
-      LINK: "Hey! Here is your direct link & brochure: https://yourbrand.com/details 🔥",
-      PRICE: "Just sent full pricing & availability details to your inbox!",
-      DROP: "VIP access unlocked! Check the exclusive link here: https://yourbrand.com/vip"
-    };
-    function triggerSim(kw) {
+    const simReplies = {{
+      LINK: "Hey! Here is your private link & full brochure: https://yourbrand.com/drop 🔥",
+      PRICE: "Just sent complete pricing & availability details straight to your inbox!",
+      VIP: "VIP priority access unlocked! View the exclusive catalog here: https://yourbrand.com/vip"
+    }};
+    function runSim(kw) {{
       const feed = document.getElementById("simFeed");
-      feed.innerHTML = `<div class="msg-pop bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 self-start"><span class="text-zinc-400">@prospect:</span> <b>${kw}</b></div>`;
-      setTimeout(() => {
-        feed.innerHTML += `<div class="msg-pop bg-zinc-800/80 rounded-xl px-3 py-1.5 self-start text-[11px] text-zinc-300">↳ <b>@your_brand:</b> Sent you a DM! Check message requests ✨</div>`;
-      }, 350);
-      setTimeout(() => {
-        feed.innerHTML += `<div class="msg-pop bg-indigo-600 text-white rounded-2xl rounded-br-sm px-3.5 py-2.5 self-end max-w-[85%] shadow-lg"><div class="text-[10px] opacity-75 mb-0.5">Instagram DM • Just now</div>${repliesMap[kw]}</div>`;
-      }, 750);
-    }
+      feed.innerHTML = `<div class="msg-anim bg-zinc-900 border border-white/10 rounded-2xl px-3.5 py-2 self-start"><span class="text-zinc-400">@prospect:</span> <b class="text-white">${{kw}}</b></div>`;
+      setTimeout(() => {{
+        feed.innerHTML += `<div class="msg-anim bg-zinc-800/70 rounded-xl px-3 py-1.5 self-start text-[11px] text-zinc-300">↳ <b class="text-white">@your_brand:</b> Sent you a DM! Check message requests ✨</div>`;
+      }}, 350);
+      setTimeout(() => {{
+        feed.innerHTML += `<div class="msg-anim bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-2xl rounded-br-sm px-3.5 py-2.5 self-end max-w-[86%] shadow-xl"><div class="text-[10px] text-indigo-200 mb-0.5">Instagram Direct • Just now</div>${{simReplies[kw]}}</div>`;
+      }}, 750);
+    }}
   </script>
 </body>
 </html>"""
 
-AUTH_HTML = """<!DOCTYPE html>
+AUTH_HTML = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DropDM — Client Access</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
-    .glass { background: rgba(24, 24, 27, 0.78); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.1); }
-  </style>
+  <title>DropDM — Vault Access</title>
+  {PREMIUM_HEAD}
 </head>
-<body class="min-h-screen flex items-center justify-center p-4">
-  <div class="glass rounded-3xl p-8 w-full max-w-sm shadow-2xl">
-    <a href="/" class="text-xs text-zinc-400 hover:text-white">← Back to DropDM</a>
-    <h1 id="authTitle" class="text-2xl font-bold mt-4">Client Sign In</h1>
-    <p id="authSub" class="text-xs text-zinc-400 mt-1 mb-6">Access your private Instagram automation studio</p>
+<body class="bg-grid min-h-screen flex items-center justify-center p-4">
+  <div class="aurora"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
 
-    <div class="space-y-3">
-      <input id="inviteInput" type="text" placeholder="Private Invite Code" class="hidden w-full bg-black/60 border border-amber-500/40 rounded-xl px-4 py-3 text-sm uppercase tracking-wider focus:outline-none focus:border-amber-400" />
-      <input id="nameInput" type="text" placeholder="Your Name / Brand" class="hidden w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
-      <input id="emailInput" type="email" placeholder="Email address" class="w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
-      <input id="pwdInput" type="password" placeholder="Password" class="w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
-      <button onclick="submitAuth()" id="submitBtn" class="w-full bg-white text-black hover:bg-zinc-200 font-semibold py-3 rounded-full text-sm transition mt-2">Sign In</button>
+  <div class="relative z-10 w-full max-w-md stagger">
+    <div class="lux-card rounded-[2rem] p-8 md:p-10">
+      <div class="flex items-center justify-between mb-6">
+        <a href="/" class="inline-flex items-center gap-2 text-xs text-zinc-400 hover:text-white transition">
+          <span class="w-6 h-6 rounded-lg bg-gradient-to-tr from-indigo-500 to-pink-500 flex items-center justify-center text-white font-black text-[11px]">D</span>
+          <span>Back to DropDM</span>
+        </a>
+        <span class="text-[10px] mono uppercase tracking-widest px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20">Private Access</span>
+      </div>
+
+      <h1 id="authTitle" class="text-3xl font-bold tracking-tight hero-title">Client Sign In</h1>
+      <p id="authSub" class="text-xs text-zinc-400 mt-1.5 mb-7 leading-relaxed">Enter your credentials to access your private Instagram automation studio.</p>
+
+      <div class="space-y-3.5">
+        <div id="inviteWrap" class="hidden">
+          <label class="block text-[11px] font-medium text-amber-300 mb-1.5">Private Invite Key</label>
+          <input id="inviteInput" type="text" placeholder="e.g. RAHILVIP" class="lux-input mono w-full rounded-xl px-4 py-3 text-sm uppercase tracking-widest text-amber-200 border-amber-500/30" />
+        </div>
+        <div id="nameWrap" class="hidden">
+          <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">Creator / Brand Name</label>
+          <input id="nameInput" type="text" placeholder="Your Name or Brand" class="lux-input w-full rounded-xl px-4 py-3 text-sm" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">Email Address</label>
+          <input id="emailInput" type="email" placeholder="you@brand.com" class="lux-input w-full rounded-xl px-4 py-3 text-sm" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-medium text-zinc-400 mb-1.5">Password</label>
+          <input id="pwdInput" type="password" placeholder="••••••••" class="lux-input w-full rounded-xl px-4 py-3 text-sm" />
+        </div>
+
+        <button onclick="submitAuth()" id="submitBtn" class="btn-prime w-full py-3.5 rounded-full text-sm mt-3">Sign In to Studio →</button>
+      </div>
+
+      <p id="errMsg" class="text-red-400 text-xs mt-4 bg-red-500/10 border border-red-500/20 rounded-xl px-3.5 py-2.5 hidden"></p>
+
+      <div class="mt-7 pt-6 border-t border-white/10 text-center text-xs text-zinc-400">
+        <span id="switchText">Received a private invite key?</span>
+        <button onclick="toggleMode()" id="switchBtn" class="text-white font-semibold ml-1.5 hover:text-indigo-300 transition underline underline-offset-4">Activate VIP Account</button>
+      </div>
     </div>
-
-    <p id="errMsg" class="text-red-400 text-xs mt-3 hidden"></p>
-    <p class="text-xs text-zinc-400 mt-6 text-center">
-      <span id="switchText">Have a private invite code?</span>
-      <button onclick="toggleMode()" id="switchBtn" class="text-white font-semibold ml-1 underline">Activate Account</button>
-    </p>
   </div>
 
+  {PREMIUM_SCRIPTS}
   <script>
     let isSignup = window.location.pathname === "/signup";
-    function renderMode() {
-      document.getElementById("authTitle").innerText = isSignup ? "Activate VIP Access" : "Client Sign In";
-      document.getElementById("authSub").innerText = isSignup ? "Enter your private invite code to unlock unlimited Reels & Posts" : "Access your private Instagram automation studio";
-      document.getElementById("inviteInput").classList.toggle("hidden", !isSignup);
-      document.getElementById("nameInput").classList.toggle("hidden", !isSignup);
-      document.getElementById("submitBtn").innerText = isSignup ? "Activate & Enter Studio" : "Sign In";
-      document.getElementById("switchText").innerText = isSignup ? "Already activated?" : "Have a private invite code?";
-      document.getElementById("switchBtn").innerText = isSignup ? "Sign In" : "Activate Account";
-    }
-    function toggleMode() { isSignup = !isSignup; renderMode(); }
+    function renderMode() {{
+      document.getElementById("authTitle").innerText = isSignup ? "Activate VIP Studio" : "Client Sign In";
+      document.getElementById("authSub").innerText = isSignup
+        ? "Redeem your single-use invite key to unlock unlimited Reels & Posts automation."
+        : "Enter your credentials to access your private Instagram automation studio.";
+      document.getElementById("inviteWrap").classList.toggle("hidden", !isSignup);
+      document.getElementById("nameWrap").classList.toggle("hidden", !isSignup);
+      document.getElementById("submitBtn").innerText = isSignup ? "Activate & Enter Studio →" : "Sign In to Studio →";
+      document.getElementById("switchText").innerText = isSignup ? "Already activated your account?" : "Received a private invite key?";
+      document.getElementById("switchBtn").innerText = isSignup ? "Sign In" : "Activate VIP Account";
+    }}
+    function toggleMode() {{ isSignup = !isSignup; renderMode(); }}
     renderMode();
 
-    async function submitAuth() {
+    async function submitAuth() {{
       const err = document.getElementById("errMsg");
       err.classList.add("hidden");
       const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
-      const payload = {
+      const payload = {{
         invite_code: document.getElementById("inviteInput").value,
         name: document.getElementById("nameInput").value,
         email: document.getElementById("emailInput").value,
         password: document.getElementById("pwdInput").value
-      };
-      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      }};
+      const res = await fetch(endpoint, {{ method: "POST", headers: {{ "Content-Type": "application/json" }}, body: JSON.stringify(payload) }});
       const data = await res.json();
-      if (!res.ok) { err.innerText = data.detail || "Auth failed"; err.classList.remove("hidden"); return; }
+      if (!res.ok) {{ err.innerText = data.detail || "Authentication failed"; err.classList.remove("hidden"); return; }}
       localStorage.setItem("DropDM_token", data.token);
       window.location.href = "/dashboard";
-    }
+    }}
   </script>
 </body>
 </html>"""
 
-DASHBOARD_HTML = """<!DOCTYPE html>
+DASHBOARD_HTML = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DropDM VIP Studio</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
-    .glass { background: rgba(24, 24, 27, 0.78); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.09); }
-  </style>
+  <title>DropDM — VIP Automation Studio</title>
+  {PREMIUM_HEAD}
 </head>
-<body class="min-h-screen">
-  <nav class="glass border-b border-white/10 sticky top-0 z-40">
-    <div class="max-w-5xl mx-auto px-6 h-14 flex items-center justify-between">
+<body class="bg-grid min-h-screen pb-16">
+  <div class="aurora"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
+
+  <!-- Top Bar -->
+  <nav class="sticky top-0 z-40 px-4 pt-3">
+    <div class="max-w-6xl mx-auto lux-card rounded-full px-6 h-14 flex items-center justify-between">
       <div class="flex items-center gap-3">
-        <a href="/" class="font-semibold text-sm flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-indigo-500 to-pink-500"></span>
-          DropDM Studio
+        <a href="/" class="font-bold text-sm flex items-center gap-2.5">
+          <span class="w-7 h-7 rounded-xl bg-gradient-to-tr from-indigo-500 via-pink-500 to-amber-400 flex items-center justify-center text-white text-xs font-black">D</span>
+          <span>DropDM</span>
         </a>
-        <span id="igBadge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">Loading...</span>
-        <span class="hidden sm:inline-block text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">VIP UNLIMITED</span>
+        <span id="igBadge" class="text-[11px] font-medium px-3 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-300">Loading...</span>
+        <span class="hidden sm:inline-flex items-center gap-1.5 text-[10px] mono px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">
+          ★ VIP UNLIMITED
+        </span>
       </div>
       <div class="flex items-center gap-3">
-        <button onclick="connectIG()" id="connectBtn" class="bg-gradient-to-r from-indigo-600 to-pink-600 hover:opacity-90 text-xs font-semibold px-4 py-1.5 rounded-full">Connect Instagram</button>
-        <button onclick="logout()" class="text-xs text-zinc-400 hover:text-white">Logout</button>
+        <button onclick="connectIG()" id="connectBtn" class="bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 hover:opacity-95 text-white text-xs font-semibold px-4 py-2 rounded-full shadow-lg shadow-indigo-500/25 transition">Connect Instagram</button>
+        <button onclick="logout()" class="text-xs text-zinc-400 hover:text-white px-2.5 py-1.5 transition">Logout</button>
       </div>
     </div>
   </nav>
 
-  <main class="max-w-5xl mx-auto p-6 space-y-8">
-    <section class="glass rounded-3xl p-6 space-y-4">
-      <div class="flex items-center justify-between">
-        <h2 id="formTitle" class="text-base font-semibold">New Post / Reel Automation</h2>
-        <span class="text-[11px] text-zinc-400">Unlimited Posts & Reels Enabled</span>
+  <main class="relative z-10 max-w-6xl mx-auto px-4 md:px-6 pt-8 space-y-8">
+    <!-- Live KPI Strip -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 stagger">
+      <div class="lux-card rounded-2xl p-5">
+        <div class="text-[11px] text-zinc-400 uppercase tracking-wider">Active Rules</div>
+        <div id="kpiRules" class="text-2xl font-bold mt-1">0</div>
+      </div>
+      <div class="lux-card rounded-2xl p-5">
+        <div class="text-[11px] text-zinc-400 uppercase tracking-wider">Total DMs Sent</div>
+        <div id="kpiDms" class="text-2xl font-bold grad-text mt-1">0</div>
+      </div>
+      <div class="lux-card rounded-2xl p-5">
+        <div class="text-[11px] text-zinc-400 uppercase tracking-wider">Posts & Reels</div>
+        <div class="text-2xl font-bold text-white mt-1">Unlimited</div>
+      </div>
+      <div class="lux-card rounded-2xl p-5">
+        <div class="text-[11px] text-zinc-400 uppercase tracking-wider">Engine Status</div>
+        <div class="text-sm font-semibold text-emerald-400 mt-2 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span> Online 24/7
+        </div>
+      </div>
+    </div>
+
+    <!-- Automation Builder -->
+    <section class="lux-card rounded-3xl p-6 md:p-8 space-y-5 stagger">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 id="formTitle" class="text-lg font-bold">Create Reel / Post Automation</h2>
+          <p class="text-xs text-zinc-400 mt-0.5">Bind a specific Reel or Post to a trigger keyword and instant DM link</p>
+        </div>
+        <span class="text-[11px] mono text-indigo-300 bg-indigo-500/10 border border-indigo-500/20 px-3 py-1 rounded-full">Post-Locked Engine</span>
       </div>
       <input type="hidden" id="editRuleId" />
       <div class="grid md:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs text-zinc-400 mb-1.5">1. Target Post or Reel</label>
-          <select id="mediaSelect" class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm">
-            <option value="ALL">All Posts & Reels (Global)</option>
+          <label class="block text-xs font-medium text-zinc-300 mb-1.5">1. Target Post or Reel</label>
+          <select id="mediaSelect" class="lux-input w-full rounded-xl px-4 py-3 text-sm">
+            <option value="ALL">All Posts & Reels (Global Fallback)</option>
           </select>
         </div>
         <div>
-          <label class="block text-xs text-zinc-400 mb-1.5">2. Trigger Keyword</label>
-          <input id="kwInput" type="text" placeholder="e.g. link, price, drop" class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm" />
+          <label class="block text-xs font-medium text-zinc-300 mb-1.5">2. Comment Trigger Keyword</label>
+          <input id="kwInput" type="text" placeholder="e.g. link, price, drop, info" class="lux-input w-full rounded-xl px-4 py-3 text-sm" />
         </div>
       </div>
       <div>
-        <label class="block text-xs text-zinc-400 mb-1.5">3. Auto-DM Message & Link</label>
-        <textarea id="dmInput" rows="2" placeholder="Hey! Here is your link: https://..." class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm"></textarea>
+        <label class="block text-xs font-medium text-zinc-300 mb-1.5">3. Automated Direct Message & Link</label>
+        <textarea id="dmInput" rows="3" placeholder="Hey! Thanks for commenting — here is your direct link: https://..." class="lux-input w-full rounded-xl px-4 py-3 text-sm"></textarea>
       </div>
-      <div class="flex gap-3">
-        <button onclick="saveRule()" class="bg-white text-black hover:bg-zinc-200 px-5 py-2.5 rounded-full text-xs font-semibold">Save Automation</button>
-        <button id="cancelBtn" onclick="resetForm()" class="hidden bg-zinc-800 px-4 py-2.5 rounded-full text-xs">Cancel</button>
+      <div class="flex items-center gap-3 pt-1">
+        <button onclick="saveRule()" class="btn-prime px-6 py-3 rounded-full text-xs">Save Automation</button>
+        <button id="cancelBtn" onclick="resetForm()" class="hidden lux-card px-5 py-3 rounded-full text-xs text-zinc-300">Cancel Edit</button>
       </div>
     </section>
 
-    <section class="space-y-3">
-      <h2 class="text-base font-semibold">Your Active Automations</h2>
+    <!-- Active Automations Grid -->
+    <section class="space-y-4 stagger">
+      <div class="flex items-center justify-between">
+        <h2 class="text-lg font-bold">Active Automations</h2>
+        <span class="text-xs text-zinc-500">Click status to pause or resume</span>
+      </div>
       <div id="rulesList" class="grid md:grid-cols-2 gap-4"></div>
     </section>
 
-    <section class="glass rounded-3xl p-6 space-y-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <h2 class="text-base font-semibold">Public Comment Auto-Replies</h2>
-          <p class="text-xs text-zinc-400">Replies publicly with rotating variations after sending the DM</p>
+    <!-- Public Replies + Logs Split -->
+    <div class="grid lg:grid-cols-5 gap-6 stagger">
+      <section class="lux-card rounded-3xl p-6 space-y-4 lg:col-span-2">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-bold">Public Comment Replies</h2>
+            <p class="text-xs text-zinc-400 mt-0.5">Rotating replies boost Reel reach</p>
+          </div>
+          <input id="publicReplyToggle" type="checkbox" class="w-5 h-5 accent-indigo-500 cursor-pointer" />
         </div>
-        <input id="publicReplyToggle" type="checkbox" class="w-5 h-5 accent-indigo-500" />
-      </div>
-      <textarea id="repliesTextarea" rows="3" class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm"></textarea>
-      <button onclick="saveSettings()" class="bg-zinc-800 hover:bg-zinc-700 px-5 py-2 rounded-full text-xs font-semibold">Save Reply Settings</button>
-    </section>
+        <textarea id="repliesTextarea" rows="4" class="lux-input w-full rounded-xl px-4 py-3 text-xs leading-relaxed"></textarea>
+        <button onclick="saveSettings()" class="w-full lux-card lux-hover py-2.5 rounded-full text-xs font-semibold text-white">Save Reply Variations</button>
+      </section>
 
-    <section class="glass rounded-3xl p-6">
-      <h2 class="text-base font-semibold mb-4">Recent Auto-DM Activity</h2>
-      <div class="overflow-x-auto">
-        <table class="w-full text-left text-xs">
-          <thead class="text-zinc-400 border-b border-zinc-800">
-            <tr><th class="pb-3">User</th><th class="pb-3">Comment</th><th class="pb-3">Rule</th><th class="pb-3">Status</th><th class="pb-3">Time</th></tr>
-          </thead>
-          <tbody id="logsTable" class="divide-y divide-zinc-800/60"></tbody>
-        </table>
-      </div>
-    </section>
+      <section class="lux-card rounded-3xl p-6 lg:col-span-3">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base font-bold">Live Auto-DM Delivery Feed</h2>
+          <button onclick="loadState()" class="text-xs text-indigo-400 hover:text-indigo-300">Refresh</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="text-zinc-400 border-b border-white/10">
+              <tr><th class="pb-3">Prospect</th><th class="pb-3">Comment</th><th class="pb-3">Trigger</th><th class="pb-3">Status</th><th class="pb-3">Time</th></tr>
+            </thead>
+            <tbody id="logsTable" class="divide-y divide-white/5"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
 
+  {PREMIUM_SCRIPTS}
   <script>
     const token = localStorage.getItem("DropDM_token");
     if (!token) window.location.href = "/login";
-    let igMediaMap = {};
+    let igMediaMap = {{}};
 
-    async function api(path, method = "GET", body = null) {
-      const opts = { method, headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" } };
+    async function api(path, method = "GET", body = null) {{
+      const opts = {{ method, headers: {{ "Authorization": "Bearer " + token, "Content-Type": "application/json" }} }};
       if (body) opts.body = JSON.stringify(body);
       const res = await fetch(path, opts);
-      if (res.status === 401) { logout(); throw new Error("Unauthorized"); }
+      if (res.status === 401) {{ logout(); throw new Error("Unauthorized"); }}
       return res.json();
-    }
+    }}
 
-    function logout() { localStorage.removeItem("DropDM_token"); window.location.href = "/login"; }
+    function logout() {{ localStorage.removeItem("DropDM_token"); window.location.href = "/login"; }}
 
-    async function connectIG() {
+    async function connectIG() {{
       const res = await api("/api/ig/connect-url");
       window.location.href = res.url;
-    }
+    }}
 
-    async function init() {
+    async function init() {{
       const mRes = await api("/api/media");
       const sel = document.getElementById("mediaSelect");
-      (mRes.media || []).forEach(m => {
+      (mRes.media || []).forEach(m => {{
         igMediaMap[m.id] = m;
         const opt = document.createElement("option");
         opt.value = m.id; opt.textContent = m.label;
         sel.appendChild(opt);
-      });
+      }});
       await loadState();
-    }
+    }}
 
-    async function loadState() {
+    async function loadState() {{
       const data = await api("/api/state");
       const badge = document.getElementById("igBadge");
-      badge.textContent = data.user.ig_connected ? `@${data.user.ig_username}` : "IG Not Connected";
+      badge.textContent = data.user.ig_connected ? `@${{data.user.ig_username}}` : "IG Not Connected";
       if (data.user.ig_connected) document.getElementById("connectBtn").textContent = "Reconnect IG";
 
+      document.getElementById("kpiRules").textContent = data.rules.length;
+      document.getElementById("kpiDms").textContent = data.rules.reduce((s, r) => s + (r.hits || 0), 0);
+
       document.getElementById("rulesList").innerHTML = data.rules.length ? data.rules.map(r => `
-        <div class="glass rounded-2xl p-5 flex flex-col justify-between gap-3">
+        <div class="lux-card lux-hover rounded-2xl p-5 flex flex-col justify-between gap-4">
           <div>
-            <div class="flex justify-between items-center mb-2">
-              <span class="bg-indigo-500/20 text-indigo-300 px-3 py-0.5 rounded-full text-xs font-semibold">#${r.keyword}</span>
-              <span class="text-xs text-zinc-400">${r.hits} DMs sent</span>
+            <div class="flex justify-between items-center mb-2.5">
+              <span class="mono bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-3 py-0.5 rounded-full text-xs font-semibold">#${{r.keyword}}</span>
+              <span class="text-xs font-medium text-zinc-400">${{r.hits}} DMs sent</span>
             </div>
-            <div class="text-[11px] text-amber-300 mb-2">${r.media_id === 'ALL' ? 'All Posts & Reels' : 'Locked: ' + r.media_label}</div>
-            <p class="text-sm text-zinc-200 whitespace-pre-wrap">${r.dm_message}</p>
+            <div class="inline-block text-[11px] px-2.5 py-0.5 rounded-md mb-2.5 ${{r.media_id === 'ALL' ? 'bg-white/5 text-zinc-300' : 'bg-amber-500/15 text-amber-300 border border-amber-500/25'}}">
+              ${{r.media_id === 'ALL' ? 'All Posts & Reels' : 'Locked: ' + r.media_label}}
+            </div>
+            <p class="text-sm text-zinc-200 whitespace-pre-wrap leading-relaxed">${{r.dm_message}}</p>
           </div>
-          <div class="flex justify-between pt-3 border-t border-white/10 text-xs">
-            <button onclick="toggleRule('${r.id}')" class="${r.active ? 'text-emerald-400' : 'text-zinc-500'} font-semibold">${r.active ? '● Active' : '○ Paused'}</button>
-            <div class="space-x-2">
-              <button onclick='editRule(${JSON.stringify(r)})' class="text-zinc-300">Edit</button>
-              <button onclick="deleteRule('${r.id}')" class="text-red-400">Delete</button>
+          <div class="flex justify-between items-center pt-3 border-t border-white/10 text-xs">
+            <button onclick="toggleRule('${{r.id}}')" class="${{r.active ? 'text-emerald-400' : 'text-zinc-500'}} font-semibold flex items-center gap-1.5">
+              <span class="w-1.5 h-1.5 rounded-full ${{r.active ? 'bg-emerald-400' : 'bg-zinc-600'}}"></span>
+              ${{r.active ? 'Active' : 'Paused'}}
+            </button>
+            <div class="space-x-3">
+              <button onclick='editRule(${{JSON.stringify(r)}})' class="text-zinc-300 hover:text-white">Edit</button>
+              <button onclick="deleteRule('${{r.id}}')" class="text-red-400 hover:text-red-300">Delete</button>
             </div>
           </div>
         </div>
-      `).join("") : `<div class="text-xs text-zinc-500 col-span-2 py-4">No automations yet — create your first Post or Reel trigger above!</div>`;
+      `).join("") : `<div class="lux-card rounded-2xl text-xs text-zinc-500 col-span-2 p-8 text-center">No automations configured yet — create your first Reel or Post trigger above.</div>`;
 
       document.getElementById("publicReplyToggle").checked = data.settings.enable_public_reply;
       document.getElementById("repliesTextarea").value = (data.settings.public_replies || []).join("\\n");
       document.getElementById("logsTable").innerHTML = data.logs.length ? data.logs.map(l => `
-        <tr>
-          <td class="py-3 font-medium">@${l.username}</td>
-          <td class="py-3 text-zinc-300">${l.comment_text}</td>
-          <td class="py-3 text-indigo-300">#${l.keyword}</td>
-          <td class="py-3">${l.dm_status === 200 ? '<span class="text-emerald-400">200 Sent</span>' : l.dm_status}</td>
-          <td class="py-3 text-zinc-500">${l.created_at}</td>
+        <tr class="hover:bg-white/[0.02] transition">
+          <td class="py-3 font-semibold text-white">@${{l.username}}</td>
+          <td class="py-3 text-zinc-300 max-w-[160px] truncate">${{l.comment_text}}</td>
+          <td class="py-3 mono text-indigo-300">#${{l.keyword}}</td>
+          <td class="py-3">${{l.dm_status === 200 ? '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-medium">200 Sent</span>' : l.dm_status}}</td>
+          <td class="py-3 text-zinc-500">${{l.created_at}}</td>
         </tr>
-      `).join("") : `<tr><td colspan="5" class="py-6 text-center text-zinc-500">No DMs logged yet</td></tr>`;
-    }
+      `).join("") : `<tr><td colspan="5" class="py-8 text-center text-zinc-500">Waiting for first comment trigger...</td></tr>`;
+    }}
 
-    async function saveRule() {
+    async function saveRule() {{
       const id = document.getElementById("editRuleId").value || null;
       const keyword = document.getElementById("kwInput").value;
       const dm_message = document.getElementById("dmInput").value;
       const sel = document.getElementById("mediaSelect");
       const media_id = sel.value || "ALL";
       const media_label = media_id === "ALL" ? "All Posts & Reels" : (igMediaMap[media_id]?.label || media_id);
-      await api("/api/rules", "POST", { id, keyword, dm_message, media_id, media_label });
-      resetForm(); loadState();
-    }
+      if (!keyword || !dm_message) return showToast("Enter keyword and DM message first");
+      await api("/api/rules", "POST", {{ id, keyword, dm_message, media_id, media_label }});
+      resetForm(); loadState(); showToast("Automation saved & live!");
+    }}
 
-    function editRule(r) {
-      document.getElementById("formTitle").innerText = "Edit Automation";
+    function editRule(r) {{
+      document.getElementById("formTitle").innerText = "Edit Reel / Post Automation";
       document.getElementById("editRuleId").value = r.id;
       document.getElementById("kwInput").value = r.keyword;
       document.getElementById("dmInput").value = r.dm_message;
       document.getElementById("mediaSelect").value = r.media_id;
       document.getElementById("cancelBtn").classList.remove("hidden");
-    }
+      window.scrollTo({{ top: 0, behavior: "smooth" }});
+    }}
 
-    function resetForm() {
-      document.getElementById("formTitle").innerText = "New Post / Reel Automation";
+    function resetForm() {{
+      document.getElementById("formTitle").innerText = "Create Reel / Post Automation";
       document.getElementById("editRuleId").value = "";
       document.getElementById("kwInput").value = "";
       document.getElementById("dmInput").value = "";
       document.getElementById("mediaSelect").value = "ALL";
       document.getElementById("cancelBtn").classList.add("hidden");
-    }
+    }}
 
-    async function toggleRule(id) { await api(`/api/rules/${id}/toggle`, "POST"); loadState(); }
-    async function deleteRule(id) { if (confirm("Delete rule?")) { await api(`/api/rules/${id}`, "DELETE"); loadState(); } }
-    async function saveSettings() {
-      await api("/api/settings", "POST", {
+    async function toggleRule(id) {{ await api(`/api/rules/${{id}}/toggle`, "POST"); loadState(); showToast("Rule status updated"); }}
+    async function deleteRule(id) {{ if (confirm("Delete this automation?")) {{ await api(`/api/rules/${{id}}`, "DELETE"); loadState(); showToast("Automation deleted"); }} }}
+    async function saveSettings() {{
+      await api("/api/settings", "POST", {{
         enable_public_reply: document.getElementById("publicReplyToggle").checked,
         public_replies: document.getElementById("repliesTextarea").value.split("\\n")
-      });
-      alert("Saved!");
-    }
+      }});
+      showToast("Public reply settings saved!");
+    }}
     init();
   </script>
 </body>
 </html>"""
 
-SUPER_ADMIN_HTML = """<!DOCTYPE html>
+SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DropDM — Super Admin Control</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <style>
-    body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
-    .glass { background: rgba(24, 24, 27, 0.78); backdrop-filter: blur(24px); border: 1px solid rgba(255,255,255,0.1); }
-  </style>
+  <title>DropDM — Executive Control Center</title>
+  {PREMIUM_HEAD}
 </head>
-<body class="min-h-screen">
-  <!-- Login Gate -->
-  <div id="gateBox" class="min-h-screen flex items-center justify-center p-4">
-    <div class="glass rounded-3xl p-8 w-full max-w-sm shadow-2xl">
-      <a href="/" class="text-xs text-zinc-400 hover:text-white">← Back to DropDM</a>
-      <h1 class="text-2xl font-bold mt-4">Owner Admin Panel</h1>
-      <p class="text-xs text-zinc-400 mt-1 mb-6">Generate private invite keys & manage all users</p>
-      <input id="adminPwd" type="password" placeholder="Super Admin Password" class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-3 text-sm mb-4 focus:outline-none focus:border-indigo-500" />
-      <button onclick="unlockAdmin()" class="w-full bg-white text-black hover:bg-zinc-200 font-semibold py-3 rounded-full text-sm transition">Unlock Control Panel</button>
-      <p id="gateErr" class="text-red-400 text-xs mt-3 hidden">Wrong admin password bro!</p>
+<body class="bg-grid min-h-screen pb-16">
+  <div class="aurora"><div class="orb orb-1"></div><div class="orb orb-2"></div><div class="orb orb-3"></div></div>
+
+  <!-- Vault Gate -->
+  <div id="gateBox" class="relative z-10 min-h-screen flex items-center justify-center p-4">
+    <div class="lux-card rounded-[2rem] p-8 md:p-10 w-full max-w-sm stagger">
+      <a href="/" class="inline-flex items-center gap-2 text-xs text-zinc-400 hover:text-white transition">
+        <span class="w-6 h-6 rounded-lg bg-gradient-to-tr from-amber-400 to-pink-500 flex items-center justify-center text-black font-black text-[11px]">D</span>
+        <span>DropDM Home</span>
+      </a>
+      <h1 class="text-2xl font-bold mt-5 hero-title">Owner Control Vault</h1>
+      <p class="text-xs text-zinc-400 mt-1 mb-6">Authenticate to generate private invite keys & manage clients</p>
+      <input id="adminPwd" type="password" placeholder="Master Admin Password" class="lux-input w-full rounded-xl px-4 py-3 text-sm mb-4" />
+      <button onclick="unlockAdmin()" class="btn-prime w-full py-3.5 rounded-full text-sm">Unlock Control Center →</button>
+      <p id="gateErr" class="text-red-400 text-xs mt-3 hidden">Invalid master password</p>
     </div>
   </div>
 
-  <!-- Admin Dashboard -->
-  <div id="panelBox" class="hidden max-w-6xl mx-auto p-6 space-y-8">
-    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
-      <div>
-        <h1 class="text-2xl font-bold flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-          DropDM Owner Control Panel
-        </h1>
-        <p class="text-xs text-zinc-400 mt-1">Create private invite codes, manage connected IG accounts & live settings</p>
+  <!-- Executive Panel -->
+  <div id="panelBox" class="hidden relative z-10 max-w-6xl mx-auto px-4 md:px-6 pt-6 space-y-8">
+    <header class="lux-card rounded-full px-6 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+        <span class="font-bold text-sm">DropDM Owner Control</span>
       </div>
-      <div class="flex gap-3">
-        <button onclick="loadAdmin()" class="glass hover:bg-white/10 px-4 py-2 rounded-full text-xs">Refresh</button>
-        <button onclick="lockAdmin()" class="text-xs text-zinc-400 hover:text-white px-3 py-2">Logout</button>
+      <div class="flex items-center gap-3">
+        <button onclick="loadAdmin()" class="lux-card hover:bg-white/10 px-4 py-1.5 rounded-full text-xs">Refresh</button>
+        <button onclick="lockAdmin()" class="text-xs text-zinc-400 hover:text-white px-2">Lock Vault</button>
       </div>
     </header>
 
-    <!-- Generate New Private Invite Code -->
-    <section class="glass rounded-3xl p-6 space-y-4">
-      <h2 class="text-base font-semibold">Generate New Private Invite Key</h2>
+    <!-- Top Admin Stats -->
+    <div class="grid grid-cols-3 gap-4 stagger">
+      <div class="lux-card rounded-2xl p-5">
+        <div class="text-[11px] text-zinc-400 uppercase tracking-wider">Invite Keys</div>
+        <div id="statKeys" class="text-2xl font-bold text-amber-300 mt-1">0</div>
+      </div>
+      <div class="lux-card rounded-2xl p-5">
+        <div class="text-[11px] text-zinc-400 uppercase tracking-wider">Active Clients</div>
+        <div id="statUsers" class="text-2xl font-bold text-white mt-1">0</div>
+      </div>
+      <div class="lux-card rounded-2xl p-5">
+        <div class="text-[11px] text-zinc-400 uppercase tracking-wider">Platform DMs Fired</div>
+        <div id="statDms" class="text-2xl font-bold grad-text mt-1">0</div>
+      </div>
+    </div>
+
+    <!-- Generate Private Invite Key -->
+    <section class="lux-card rounded-3xl p-6 md:p-8 space-y-5 stagger">
+      <div>
+        <h2 class="text-lg font-bold">Private Invite Keys</h2>
+        <p class="text-xs text-zinc-400 mt-0.5">Generate single-use or multi-use VIP invite codes without touching code</p>
+      </div>
       <div class="grid md:grid-cols-4 gap-3">
-        <input id="newCode" type="text" placeholder="Custom Code (or leave blank)" class="bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm uppercase" />
-        <input id="newNote" type="text" placeholder="Client Name / Note (e.g. Rahil)" class="bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm" />
-        <input id="newUses" type="number" value="1" min="1" placeholder="Max Uses" class="bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm" />
-        <button onclick="createInvite()" class="bg-indigo-600 hover:bg-indigo-500 font-semibold rounded-xl text-sm py-2.5">+ Generate Key</button>
+        <input id="newCode" type="text" placeholder="Custom Code (or auto)" class="lux-input mono rounded-xl px-4 py-3 text-sm uppercase" />
+        <input id="newNote" type="text" placeholder="Client Note (e.g. Rahil Dubai)" class="lux-input rounded-xl px-4 py-3 text-sm" />
+        <input id="newUses" type="number" value="1" min="1" placeholder="Max Uses" class="lux-input rounded-xl px-4 py-3 text-sm" />
+        <button onclick="createInvite()" class="btn-prime rounded-xl text-sm py-3">+ Generate VIP Key</button>
       </div>
 
       <div class="overflow-x-auto pt-2">
         <table class="w-full text-left text-xs">
-          <thead class="text-zinc-400 border-b border-zinc-800">
-            <tr><th class="pb-3">Invite Code</th><th class="pb-3">Client / Note</th><th class="pb-3">Usage</th><th class="pb-3">Status</th><th class="pb-3">Actions</th></tr>
+          <thead class="text-zinc-400 border-b border-white/10">
+            <tr><th class="pb-3">Invite Key</th><th class="pb-3">Client / Note</th><th class="pb-3">Usage</th><th class="pb-3">Status</th><th class="pb-3">Controls</th></tr>
           </thead>
-          <tbody id="invitesTable" class="divide-y divide-zinc-800/60"></tbody>
+          <tbody id="invitesTable" class="divide-y divide-white/5"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- Connected Users & Instagram Pages -->
-    <section class="glass rounded-3xl p-6 space-y-4">
-      <h2 class="text-base font-semibold">Registered Users & Connected Instagram Pages</h2>
+    <!-- Registered Clients & Connected IG -->
+    <section class="lux-card rounded-3xl p-6 md:p-8 space-y-4 stagger">
+      <h2 class="text-lg font-bold">Registered Clients & Connected Instagram Accounts</h2>
       <div class="overflow-x-auto">
         <table class="w-full text-left text-xs">
-          <thead class="text-zinc-400 border-b border-zinc-800">
-            <tr><th class="pb-3">User</th><th class="pb-3">Instagram Page</th><th class="pb-3">Rules</th><th class="pb-3">DMs Sent</th><th class="pb-3">Status</th><th class="pb-3">Actions</th></tr>
+          <thead class="text-zinc-400 border-b border-white/10">
+            <tr><th class="pb-3">Client</th><th class="pb-3">Instagram Page</th><th class="pb-3">Rules</th><th class="pb-3">DMs Sent</th><th class="pb-3">Status</th><th class="pb-3">Controls</th></tr>
           </thead>
-          <tbody id="usersTable" class="divide-y divide-zinc-800/60"></tbody>
+          <tbody id="usersTable" class="divide-y divide-white/5"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- Global Website Controls -->
-    <section class="glass rounded-3xl p-6 space-y-4">
-      <h2 class="text-base font-semibold">Live Website Settings (No Code Deploy Needed)</h2>
+    <!-- Live Website Settings -->
+    <section class="lux-card rounded-3xl p-6 md:p-8 space-y-5 stagger">
       <div class="flex items-center justify-between">
         <div>
-          <p class="text-sm font-medium">Allow New Invite Activations</p>
-          <p class="text-xs text-zinc-400">Turn OFF to pause all new signups instantly</p>
+          <h2 class="text-base font-bold">Live Website Controls</h2>
+          <p class="text-xs text-zinc-400">Changes take effect instantly across the public landing page</p>
         </div>
-        <input id="allowSignupsChk" type="checkbox" class="w-5 h-5 accent-indigo-500" />
+        <label class="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+          <input id="allowSignupsChk" type="checkbox" class="w-4 h-4 accent-indigo-500" />
+          <span>Allow Activations</span>
+        </label>
       </div>
       <div>
-        <label class="block text-xs text-zinc-400 mb-1.5">Homepage Top Badge Text</label>
-        <input id="heroBadgeInput" type="text" class="w-full bg-black/70 border border-zinc-800 rounded-xl px-4 py-2.5 text-sm" />
+        <label class="block text-xs text-zinc-400 mb-1.5">Hero Announcement Pill Text</label>
+        <input id="heroBadgeInput" type="text" class="lux-input w-full rounded-xl px-4 py-3 text-sm" />
       </div>
-      <button onclick="savePlatformConfig()" class="bg-white text-black hover:bg-zinc-200 px-5 py-2.5 rounded-full text-xs font-semibold">Save Live Website Settings</button>
+      <button onclick="savePlatformConfig()" class="btn-prime px-6 py-3 rounded-full text-xs">Publish Live Changes</button>
     </section>
   </div>
 
+  {PREMIUM_SCRIPTS}
   <script>
     let sPwd = localStorage.getItem("dropdm_super_admin") || "";
 
-    async function adminApi(path, method = "GET", body = null) {
-      const opts = { method, headers: { "X-Super-Admin": sPwd, "Content-Type": "application/json" } };
+    async function adminApi(path, method = "GET", body = null) {{
+      const opts = {{ method, headers: {{ "X-Super-Admin": sPwd, "Content-Type": "application/json" }} }};
       if (body) opts.body = JSON.stringify(body);
       const res = await fetch(path, opts);
-      if (res.status === 401) { lockAdmin(); throw new Error("Unauthorized"); }
+      if (res.status === 401) {{ lockAdmin(); throw new Error("Unauthorized"); }}
       return res.json();
-    }
+    }}
 
-    async function unlockAdmin() {
+    async function unlockAdmin() {{
       sPwd = document.getElementById("adminPwd").value;
-      try {
+      try {{
         await loadAdmin();
         localStorage.setItem("dropdm_super_admin", sPwd);
         document.getElementById("gateBox").classList.add("hidden");
         document.getElementById("panelBox").classList.remove("hidden");
-      } catch {
+      }} catch {{
         document.getElementById("gateErr").classList.remove("hidden");
-      }
-    }
+      }}
+    }}
 
-    function lockAdmin() {
+    function lockAdmin() {{
       localStorage.removeItem("dropdm_super_admin");
       sPwd = "";
       document.getElementById("panelBox").classList.add("hidden");
       document.getElementById("gateBox").classList.remove("hidden");
-    }
+    }}
 
-    async function loadAdmin() {
+    async function loadAdmin() {{
       const data = await adminApi("/api/admin/overview");
+      document.getElementById("statKeys").textContent = data.invites.length;
+      document.getElementById("statUsers").textContent = data.users.length;
+      document.getElementById("statDms").textContent = data.users.reduce((s, u) => s + (u.dms_sent || 0), 0);
+
       document.getElementById("invitesTable").innerHTML = data.invites.map(i => `
-        <tr>
-          <td class="py-3 font-mono font-bold text-amber-300">${i.code}</td>
-          <td class="py-3 text-zinc-300">${i.note}</td>
-          <td class="py-3">${i.used_count} / ${i.max_uses}</td>
-          <td class="py-3">${i.active && i.used_count < i.max_uses ? '<span class="text-emerald-400">Available</span>' : '<span class="text-zinc-500">Used / Paused</span>'}</td>
-          <td class="py-3 space-x-3">
-            <button onclick="copyCode('${i.code}')" class="text-indigo-400 hover:underline">Copy</button>
-            <button onclick="toggleInvite('${i.id}')" class="text-zinc-300 hover:underline">${i.active ? 'Disable' : 'Enable'}</button>
-            <button onclick="deleteInvite('${i.id}')" class="text-red-400 hover:underline">Delete</button>
+        <tr class="hover:bg-white/[0.02] transition">
+          <td class="py-3.5 mono font-bold text-amber-300">${{i.code}}</td>
+          <td class="py-3.5 text-zinc-300">${{i.note || '—'}}</td>
+          <td class="py-3.5 text-zinc-300">${{i.used_count}} / ${{i.max_uses}}</td>
+          <td class="py-3.5">${{i.active && i.used_count < i.max_uses ? '<span class="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">Available</span>' : '<span class="px-2.5 py-0.5 rounded-full bg-white/5 text-zinc-500">Used / Off</span>'}}</td>
+          <td class="py-3.5 space-x-3">
+            <button onclick="copyCode('${{i.code}}')" class="text-indigo-400 hover:underline font-medium">Copy</button>
+            <button onclick="toggleInvite('${{i.id}}')" class="text-zinc-300 hover:underline">${{i.active ? 'Disable' : 'Enable'}}</button>
+            <button onclick="deleteInvite('${{i.id}}')" class="text-red-400 hover:underline">Delete</button>
           </td>
         </tr>
       `).join("");
 
-      document.getElementById("usersTable").innerHTML = data.users.map(u => `
-        <tr>
-          <td class="py-3"><div class="font-semibold">${u.name}</div><div class="text-zinc-500">${u.email}</div></td>
-          <td class="py-3 text-indigo-300">${u.ig_username !== 'Not Connected' ? '@' + u.ig_username : '<span class="text-zinc-500">Not Connected</span>'}</td>
-          <td class="py-3">${u.rules_count}</td>
-          <td class="py-3">${u.dms_sent}</td>
-          <td class="py-3">${u.blocked ? '<span class="text-red-400">Blocked</span>' : '<span class="text-emerald-400">Active</span>'}</td>
-          <td class="py-3 space-x-3">
-            <button onclick="toggleUser('${u.id}')" class="text-amber-300 hover:underline">${u.blocked ? 'Unblock' : 'Suspend'}</button>
-            <button onclick="deleteUser('${u.id}')" class="text-red-400 hover:underline">Delete</button>
+      document.getElementById("usersTable").innerHTML = data.users.length ? data.users.map(u => `
+        <tr class="hover:bg-white/[0.02] transition">
+          <td class="py-3.5"><div class="font-semibold text-white">${{u.name}}</div><div class="text-zinc-500">${{u.email}}</div></td>
+          <td class="py-3.5 text-indigo-300">${{u.ig_username !== 'Not Connected' ? '@' + u.ig_username : '<span class="text-zinc-500">Not Connected</span>'}}</td>
+          <td class="py-3.5">${{u.rules_count}}</td>
+          <td class="py-3.5 font-semibold">${{u.dms_sent}}</td>
+          <td class="py-3.5">${{u.blocked ? '<span class="text-red-400">Blocked</span>' : '<span class="text-emerald-400">Active</span>'}}</td>
+          <td class="py-3.5 space-x-3">
+            <button onclick="toggleUser('${{u.id}}')" class="text-amber-300 hover:underline">${{u.blocked ? 'Unblock' : 'Suspend'}}</button>
+            <button onclick="deleteUser('${{u.id}}')" class="text-red-400 hover:underline">Delete</button>
           </td>
         </tr>
-      `).join("");
+      `).join("") : `<tr><td colspan="6" class="py-8 text-center text-zinc-500">No clients activated yet</td></tr>`;
 
       document.getElementById("allowSignupsChk").checked = data.config.allow_signups;
       document.getElementById("heroBadgeInput").value = data.config.hero_badge;
-    }
+    }}
 
-    function copyCode(c) { navigator.clipboard.writeText(c); alert("Copied: " + c); }
+    function copyCode(c) {{ navigator.clipboard.writeText(c); showToast("Copied key: " + c); }}
 
-    async function createInvite() {
+    async function createInvite() {{
       const code = document.getElementById("newCode").value;
       const note = document.getElementById("newNote").value;
       const max_uses = document.getElementById("newUses").value;
-      const res = await adminApi("/api/admin/invites", "POST", { code, note, max_uses });
+      const res = await adminApi("/api/admin/invites", "POST", {{ code, note, max_uses }});
       document.getElementById("newCode").value = "";
       document.getElementById("newNote").value = "";
-      alert("Created Invite Key: " + res.code);
+      showToast("Generated key: " + res.code);
       loadAdmin();
-    }
+    }}
 
-    async function toggleInvite(id) { await adminApi(`/api/admin/invites/${id}/toggle`, "POST"); loadAdmin(); }
-    async function deleteInvite(id) { if (confirm("Delete invite key?")) { await adminApi(`/api/admin/invites/${id}`, "DELETE"); loadAdmin(); } }
-    async function toggleUser(id) { await adminApi(`/api/admin/users/${id}/toggle-block`, "POST"); loadAdmin(); }
-    async function deleteUser(id) { if (confirm("Delete user & rules?")) { await adminApi(`/api/admin/users/${id}`, "DELETE"); loadAdmin(); } }
+    async function toggleInvite(id) {{ await adminApi(`/api/admin/invites/${{id}}/toggle`, "POST"); loadAdmin(); showToast("Invite updated"); }}
+    async function deleteInvite(id) {{ if (confirm("Delete invite key?")) {{ await adminApi(`/api/admin/invites/${{id}}`, "DELETE"); loadAdmin(); showToast("Invite deleted"); }} }}
+    async function toggleUser(id) {{ await adminApi(`/api/admin/users/${{id}}/toggle-block`, "POST"); loadAdmin(); showToast("User status updated"); }}
+    async function deleteUser(id) {{ if (confirm("Delete user & all rules?")) {{ await adminApi(`/api/admin/users/${{id}}`, "DELETE"); loadAdmin(); showToast("User deleted"); }} }}
 
-    async function savePlatformConfig() {
-      await adminApi("/api/admin/config", "POST", {
+    async function savePlatformConfig() {{
+      await adminApi("/api/admin/config", "POST", {{
         allow_signups: document.getElementById("allowSignupsChk").checked,
         hero_badge: document.getElementById("heroBadgeInput").value
-      });
-      alert("Live website settings updated!");
-    }
+      }});
+      showToast("Live website settings published!");
+    }}
 
-    if (sPwd) {
+    if (sPwd) {{
       document.getElementById("adminPwd").value = sPwd;
       unlockAdmin();
-    }
+    }}
   </script>
 </body>
 </html>"""
 
-LEGAL_HTML = """<!DOCTYPE html>
+LEGAL_HTML = f"""<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>DropDM — Legal</title><script src="https://cdn.tailwindcss.com"></script></head>
-<body class="bg-black text-zinc-300 max-w-3xl mx-auto p-8 font-sans space-y-6">
-  <a href="/" class="text-xs text-indigo-400">← Back to DropDM</a>
-  <h1 class="text-3xl font-bold text-white">Privacy Policy & Terms of Service</h1>
-  <p class="text-sm leading-relaxed">DropDM uses the official Meta Instagram Graph API solely to read comment events on connected Instagram Business/Creator accounts and send user-configured automated Direct Messages and comment replies.</p>
-  <p class="text-sm leading-relaxed">We do not sell, rent, or share Instagram user data or access tokens with third parties. Users may disconnect their Instagram account or delete all stored rules and logs at any time from their dashboard.</p>
+<head><title>DropDM — Legal</title>{PREMIUM_HEAD}</head>
+<body class="bg-grid min-h-screen flex items-center justify-center p-6">
+  <div class="aurora"><div class="orb orb-1"></div><div class="orb orb-2"></div></div>
+  <div class="relative z-10 max-w-2xl lux-card rounded-3xl p-8 md:p-10 space-y-5">
+    <a href="/" class="text-xs text-indigo-400 hover:text-indigo-300">← Back to DropDM</a>
+    <h1 class="text-3xl font-bold hero-title">Privacy Policy & Terms of Service</h1>
+    <p class="text-sm text-zinc-300 leading-relaxed">DropDM uses the official Meta Instagram Graph API solely to read comment events on connected Instagram Business/Creator accounts and send user-configured automated Direct Messages and public comment replies.</p>
+    <p class="text-sm text-zinc-400 leading-relaxed">We never sell, rent, or share Instagram user data or access tokens with third parties. Users may disconnect their Instagram account or delete all stored rules and logs at any time from their studio dashboard.</p>
+  </div>
 </body>
 </html>"""
 
