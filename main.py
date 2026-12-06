@@ -10,6 +10,12 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pymongo import MongoClient, DESCENDING
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except Exception:
+    pass
+
 app = FastAPI()
 
 VERIFY_TOKEN = os.getenv("VERIFY_TOKEN", "abdi_ig_verify_2026")
@@ -550,26 +556,39 @@ async def save_settings(request: Request):
     return {"ok": True}
 
 
-# ---------------- ULTRA-FAST GPU-ACCELERATED LUXURY CSS ----------------
+# ---------------- FLAGSHIP 3D CARD MOTION & REALISTIC IG UI CSS ----------------
 
 FAST_HEAD = """
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#07070c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+      background-color: #07070c;
+      min-height: 100%;
+    }
     body {
-      background-color: #050507;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background-color: #07070c;
       background-image:
-        linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px),
-        radial-gradient(circle at 18% 0%, rgba(99,102,241,0.24), transparent 44%),
-        radial-gradient(circle at 85% 15%, rgba(236,72,153,0.18), transparent 44%);
-      background-size: 54px 54px, 54px 54px, 100% 100%, 100% 100%;
+        linear-gradient(to right, rgba(255,255,255,0.028) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.028) 1px, transparent 1px),
+        radial-gradient(circle at 20% 0%, rgba(99,102,241,0.32), transparent 48%),
+        radial-gradient(circle at 85% 20%, rgba(236,72,153,0.24), transparent 48%),
+        radial-gradient(circle at 50% 100%, rgba(99,102,241,0.22), transparent 50%);
+      background-size: 52px 52px, 52px 52px, 100% 100%, 100% 100%, 100% 100%;
       color: #f4f4f6;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
       line-height: 1.5;
       overflow-x: hidden;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: env(safe-area-inset-bottom);
       -webkit-font-smoothing: antialiased;
     }
     a { color: inherit; text-decoration: none; }
@@ -577,104 +596,103 @@ FAST_HEAD = """
     button { cursor: pointer; border: none; background: none; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 
-    /* Ambient Animated Glow Orbs (GPU translate3d only - zero Safari lag) */
-    .glow-stage { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
-    .glow-orb {
-      position: absolute; border-radius: 50%; will-change: transform;
-      animation: orbFloat 12s ease-in-out infinite alternate;
-    }
-    .glow-1 {
-      width: 380px; height: 380px; top: -110px; left: -90px;
-      background: radial-gradient(circle, rgba(99,102,241,0.32) 0%, transparent 70%);
-    }
-    .glow-2 {
-      width: 340px; height: 340px; top: 28%; right: -110px;
-      background: radial-gradient(circle, rgba(236,72,153,0.26) 0%, transparent 70%);
-      animation-delay: -6s;
-    }
-    @keyframes orbFloat {
-      0% { transform: translate3d(0, 0, 0) scale(1); }
-      100% { transform: translate3d(32px, 28px, 0) scale(1.14); }
-    }
+    /* Ambient Animated Glow Stage */
+    .glow-stage { position: fixed; inset: -60px; pointer-events: none; z-index: 0; overflow: hidden; }
+    .glow-orb { position: absolute; border-radius: 50%; will-change: transform; animation: orbFloat 10s ease-in-out infinite alternate; }
+    .glow-1 { width: 440px; height: 440px; top: -80px; left: -90px; background: radial-gradient(circle, rgba(99,102,241,0.36) 0%, transparent 70%); }
+    .glow-2 { width: 400px; height: 400px; top: 32%; right: -110px; background: radial-gradient(circle, rgba(236,72,153,0.3) 0%, transparent 70%); animation-delay: -4s; }
+    .glow-3 { width: 380px; height: 380px; bottom: -60px; left: 22%; background: radial-gradient(circle, rgba(245,158,11,0.22) 0%, transparent 70%); animation-delay: -7s; }
+    @keyframes orbFloat { 0% { transform: translate3d(0,0,0) scale(1); } 100% { transform: translate3d(38px,32px,0) scale(1.18); } }
 
-    /* Layout Helpers */
     .container { position: relative; z-index: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 20px; }
     .container-sm { position: relative; z-index: 1; width: 100%; max-width: 960px; margin: 0 auto; padding: 0 20px; }
 
-    /* Luxury Cards + Interactive Hover & Spotlight */
+    /* Luxury 3D Tilt + Animated Gradient Border + Spotlight Cards */
     .card {
       position: relative;
-      background: linear-gradient(180deg, rgba(24,24,33,0.88) 0%, rgba(13,13,18,0.95) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      border-radius: 24px;
-      box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255,255,255,0.08);
-      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease, box-shadow 0.35s ease;
+      overflow: hidden;
+      background: linear-gradient(180deg, rgba(26,26,38,0.92) 0%, rgba(13,13,19,0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 26px;
+      box-shadow: 0 22px 50px -15px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255,255,255,0.1);
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.35s ease, box-shadow 0.4s ease;
+      transform-style: preserve-3d;
     }
+    .card::before {
+      content: ""; position: absolute; top: 0; left: -100%; width: 70%; height: 1.5px;
+      background: linear-gradient(90deg, transparent, rgba(129,140,248,0.9), rgba(244,114,182,0.9), transparent);
+      animation: cardEdgeBeam 5.5s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes cardEdgeBeam {
+      0%, 35% { left: -100%; opacity: 0; }
+      55% { opacity: 1; }
+      100% { left: 140%; opacity: 0; }
+    }
+    .card::after {
+      content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+      background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 20%), rgba(129,140,248,0.16), transparent 55%);
+      opacity: 0; transition: opacity 0.35s ease;
+    }
+    .card-hover:hover::after { opacity: 1; }
     .card-hover:hover {
-      transform: translateY(-5px) scale(1.008);
-      border-color: rgba(129, 140, 248, 0.35);
-      box-shadow: 0 28px 55px -15px rgba(99,102,241,0.22), inset 0 1px 0 rgba(255,255,255,0.14);
+      border-color: rgba(129, 140, 248, 0.58);
+      box-shadow: 0 34px 70px -15px rgba(99,102,241,0.34), 0 0 28px -8px rgba(236,72,153,0.24), inset 0 1px 0 rgba(255,255,255,0.22);
     }
+    .card-hover:active { transform: scale(0.985) !important; }
 
     /* Shimmer Primary Button */
     .btn-white {
       position: relative; overflow: hidden;
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       background: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
-      color: #09090b; font-weight: 600; font-size: 14px;
+      color: #09090b; font-weight: 700; font-size: 14px;
       padding: 13px 26px; border-radius: 999px;
-      box-shadow: 0 8px 26px -6px rgba(255,255,255,0.3);
+      box-shadow: 0 10px 28px -6px rgba(255,255,255,0.34);
       transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
     }
-    .btn-white:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 14px 32px -6px rgba(255,255,255,0.4); }
+    .btn-white:hover { transform: translateY(-2px) scale(1.025); box-shadow: 0 16px 36px -6px rgba(255,255,255,0.48); }
     .btn-white:active { transform: scale(0.97); }
     .btn-white::after {
       content: ""; position: absolute; top: 0; left: -130%; width: 55%; height: 100%;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.85), transparent);
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.95), transparent);
       transform: skewX(-20deg);
-      animation: btnShimmer 4.5s infinite;
+      animation: btnShimmer 3.6s infinite;
     }
-    @keyframes btnShimmer {
-      0%, 70% { left: -130%; }
-      100% { left: 160%; }
-    }
+    @keyframes btnShimmer { 0%, 64% { left: -130%; } 100% { left: 165%; } }
 
     .btn-glass {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.13);
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
       color: #f4f4f6; font-weight: 500; font-size: 14px;
       padding: 13px 26px; border-radius: 999px;
       transition: background 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
     }
-    .btn-glass:hover { background: rgba(255,255,255,0.11); border-color: rgba(255,255,255,0.24); transform: translateY(-2px); }
-    .btn-glass:active { transform: scale(0.97); }
+    .btn-glass:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.28); transform: translateY(-2px); }
 
     .btn-grad {
       display: inline-flex; align-items: center; justify-content: center;
       background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);
       color: #fff; font-weight: 600; font-size: 12px;
       padding: 9px 18px; border-radius: 999px;
-      box-shadow: 0 6px 20px -4px rgba(99,102,241,0.45);
-      transition: transform 0.2s ease, opacity 0.2s ease;
+      box-shadow: 0 6px 20px -4px rgba(99,102,241,0.48);
     }
-    .btn-grad:hover { transform: translateY(-1px); opacity: 0.95; }
 
-    /* Form Inputs */
     .inp {
-      width: 100%; background: #09090e;
-      border: 1px solid rgba(255,255,255,0.12);
+      width: 100%; background: #0a0a10;
+      border: 1px solid rgba(255,255,255,0.13);
       border-radius: 14px; padding: 12px 15px; font-size: 14px;
       transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
-    .inp:focus { outline: none; border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99,102,241,0.18); }
+    .inp:focus { outline: none; border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99,102,241,0.22); }
 
     /* Navbar + Mobile Hamburger */
-    .nav-wrap { position: fixed; top: 12px; left: 0; right: 0; z-index: 100; padding: 0 14px; }
+    .nav-wrap { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 100; padding: 0 14px; }
     .nav-bar {
       max-width: 1080px; margin: 0 auto; height: 56px; padding: 0 16px;
-      background: rgba(14, 14, 20, 0.94); border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(15, 15, 22, 0.94); border: 1px solid rgba(255,255,255,0.14);
       border-radius: 999px; display: flex; align-items: center; justify-content: space-between;
-      box-shadow: 0 14px 35px -10px rgba(0,0,0,0.8);
+      box-shadow: 0 14px 35px -10px rgba(0,0,0,0.85);
     }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
     .brand-icon {
@@ -682,24 +700,22 @@ FAST_HEAD = """
       background: linear-gradient(135deg, #6366f1, #ec4899, #f59e0b);
       display: flex; align-items: center; justify-content: center;
       color: #fff; font-weight: 800; font-size: 13px;
-      box-shadow: 0 4px 14px rgba(99,102,241,0.45);
     }
-    .nav-links { display: flex; align-items: center; gap: 28px; font-size: 13px; color: #a1a1aa; }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13px; color: #a1a1aa; }
     .nav-links a { transition: color 0.2s ease; }
     .nav-links a:hover { color: #fff; }
     .nav-actions { display: flex; align-items: center; gap: 8px; }
     .nav-login-btn {
       font-size: 12.5px; font-weight: 600; color: #f4f4f6;
-      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
-      padding: 8px 15px; border-radius: 999px; transition: background 0.2s ease;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
+      padding: 8px 15px; border-radius: 999px;
     }
-    .nav-login-btn:hover { background: rgba(255,255,255,0.14); }
     .ham-btn {
       display: none; width: 38px; height: 38px; border-radius: 999px;
-      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
       align-items: center; justify-content: center; flex-direction: column; gap: 4px;
     }
-    .ham-btn span { width: 16px; height: 2px; background: #fff; border-radius: 2px; transition: transform 0.25s ease, opacity 0.25s ease; }
+    .ham-btn span { width: 16px; height: 2px; background: #fff; border-radius: 2px; transition: 0.25s ease; }
     .ham-btn.active span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
     .ham-btn.active span:nth-child(2) { opacity: 0; }
     .ham-btn.active span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
@@ -707,29 +723,28 @@ FAST_HEAD = """
     @keyframes drawerDrop { from { opacity: 0; transform: translateY(-10px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .mobile-drawer {
       display: none; max-width: 1080px; margin: 8px auto 0; padding: 14px;
-      background: rgba(14, 14, 20, 0.98); border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(15, 15, 22, 0.98); border: 1px solid rgba(255,255,255,0.15);
       border-radius: 22px; flex-direction: column; gap: 6px;
-      box-shadow: 0 24px 50px rgba(0,0,0,0.85);
+      box-shadow: 0 24px 50px rgba(0,0,0,0.88);
     }
-    .mobile-drawer.open { display: flex; animation: drawerDrop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-    .mobile-drawer a { padding: 11px 14px; border-radius: 12px; font-size: 14px; color: #e4e4e7; transition: background 0.2s; }
-    .mobile-drawer a:hover { background: rgba(255,255,255,0.07); }
+    .mobile-drawer.open { display: flex; animation: drawerDrop 0.25s ease forwards; }
+    .mobile-drawer a { padding: 11px 14px; border-radius: 12px; font-size: 14px; color: #e4e4e7; }
 
-    @media (max-width: 768px) {
+    @media (max-width: 860px) {
       .nav-links, .desktop-only { display: none !important; }
       .ham-btn { display: flex; }
     }
 
-    /* Animated Gradient Text & Entrance Keyframes (Never Hidden / Never Stuck) */
+    /* Kinetic Typography & Motion Keyframes */
     @keyframes gradFlow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
     .grad-text {
       background: linear-gradient(135deg, #818cf8, #f472b6, #fbbf24, #818cf8);
       background-size: 240% 240%;
-      animation: gradFlow 6s ease infinite;
+      animation: gradFlow 4.5s ease infinite;
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     @keyframes riseIn {
-      0% { opacity: 0.2; transform: translate3d(0, 18px, 0) scale(0.985); }
+      0% { opacity: 0.25; transform: translate3d(0, 20px, 0) scale(0.985); }
       100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
     }
     .anim-1 { animation: riseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.02s both; }
@@ -737,14 +752,72 @@ FAST_HEAD = """
     .anim-3 { animation: riseIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both; }
     .anim-4 { animation: riseIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.26s both; }
 
-    @keyframes phoneLevitate { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -9px, 0); } }
-    .phone-float { animation: phoneLevitate 5.5s ease-in-out infinite; will-change: transform; }
+    /* Realistic iPhone 16 Pro Titanium Bezel & Reel Animation */
+    @keyframes phoneLevitate {
+      0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+      50% { transform: translate3d(0, -10px, 0) rotate(0.45deg); }
+    }
+    .iphone-chassis {
+      animation: phoneLevitate 5s ease-in-out infinite;
+      will-change: transform;
+      background: linear-gradient(145deg, #2b2b38 0%, #101016 50%, #22222d 100%);
+      padding: 4px;
+      border-radius: 42px;
+      max-width: 348px;
+      width: 100%;
+      margin: 0 auto;
+      box-shadow: 0 32px 75px rgba(0,0,0,0.92), 0 0 0 1px rgba(255,255,255,0.18), 0 0 42px -10px rgba(99,102,241,0.38);
+    }
+    .iphone-screen {
+      background: #07070a;
+      border-radius: 38px;
+      padding: 12px 14px 16px;
+      overflow: hidden;
+      position: relative;
+    }
+    .dynamic-island {
+      width: 92px; height: 22px; background: #000; border-radius: 99px;
+      margin: 0 auto; display: flex; align-items: center; justify-content: flex-end;
+      padding-right: 8px; border: 1px solid rgba(255,255,255,0.08);
+    }
+    .di-lens { width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(circle, #312e81 30%, #09090b 80%); }
+    .ig-story-ring {
+      width: 32px; height: 32px; border-radius: 50%; padding: 2px;
+      background: linear-gradient(45deg, #f59e0b, #ec4899, #8b5cf6);
+      flex-shrink: 0;
+    }
+    .ig-story-inner {
+      width: 100%; height: 100%; border-radius: 50%; background: #111118;
+      display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; color: #fff;
+    }
+    @keyframes eqBar { 0%, 100% { height: 4px; } 50% { height: 13px; } }
+    .eq-bar { width: 2.5px; background: #818cf8; border-radius: 2px; animation: eqBar 0.9s ease-in-out infinite; }
+    @keyframes typingDot { 0%, 80%, 100% { transform: scale(0.6); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
+    .t-dot { width: 5px; height: 5px; border-radius: 50%; background: #a1a1aa; display: inline-block; animation: typingDot 1.2s infinite; }
 
     @keyframes msgPop { 0% { opacity: 0; transform: translateY(12px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
     .msg-pop { animation: msgPop 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
 
-    @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.35); } }
-    .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; display: inline-block; animation: pulseDot 1.8s infinite; }
+    @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(1.45); } }
+    .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; display: inline-block; animation: pulseDot 1.5s infinite; }
+
+    /* Interactive Playbook Tabs */
+    .tab-btn {
+      padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      color: #a1a1aa; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.09);
+      transition: all 0.25s ease;
+    }
+    .tab-btn.active {
+      color: #09090b; background: #ffffff; border-color: #ffffff;
+      box-shadow: 0 8px 24px -6px rgba(255,255,255,0.38);
+      transform: translateY(-1px);
+    }
+
+    /* FAQ Accordion */
+    .faq-item { border-bottom: 1px solid rgba(255,255,255,0.08); padding: 18px 0; }
+    .faq-q { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; font-weight: 600; font-size: 15px; }
+    .faq-a { display: none; font-size: 13.5px; color: #a1a1aa; margin-top: 10px; line-height: 1.6; }
+    .faq-item.open .faq-a { display: block; animation: msgPop 0.3s ease forwards; }
 
     /* Grids */
     .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
@@ -755,13 +828,11 @@ FAST_HEAD = """
       .grid-4 { grid-template-columns: repeat(2, 1fr); }
     }
 
-    /* Tables */
     .tbl-wrap { width: 100%; overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12.5px; }
     th { color: #a1a1aa; font-weight: 600; padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.1); }
     td { padding: 12px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
 
-    /* Toast */
     #toast {
       position: fixed; bottom: 20px; right: 20px; z-index: 9999;
       background: #181822; border: 1px solid rgba(129,140,248,0.45);
@@ -787,6 +858,23 @@ FAST_SCRIPTS = """
       if (d) d.classList.toggle("open");
       if (b) b.classList.toggle("active");
     }
+    if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      document.querySelectorAll(".card-hover").forEach(card => {
+        card.addEventListener("mousemove", e => {
+          const r = card.getBoundingClientRect();
+          const x = e.clientX - r.left;
+          const y = e.clientY - r.top;
+          card.style.setProperty("--mx", x + "px");
+          card.style.setProperty("--my", y + "px");
+          const rx = ((y / r.height) - 0.5) * -5;
+          const ry = ((x / r.width) - 0.5) * 5;
+          card.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) translateY(-5px)`;
+        });
+        card.addEventListener("mouseleave", () => {
+          card.style.transform = "";
+        });
+      });
+    }
   </script>
 """
 
@@ -800,9 +888,13 @@ LANDING_HTML = f"""<!DOCTYPE html>
   {FAST_HEAD}
 </head>
 <body>
-  <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
+  <div class="glow-stage">
+    <div class="glow-orb glow-1"></div>
+    <div class="glow-orb glow-2"></div>
+    <div class="glow-orb glow-3"></div>
+  </div>
 
-  <!-- Navbar: Mobile has Client Login BEFORE Hamburger (no Activate Key clutter) -->
+  <!-- Navbar: Mobile has Client Login BEFORE Hamburger -->
   <div class="nav-wrap">
     <nav class="nav-bar">
       <a href="/" class="brand">
@@ -811,8 +903,10 @@ LANDING_HTML = f"""<!DOCTYPE html>
       </a>
       <div class="nav-links">
         <a href="#simulator">Live Engine</a>
+        <a href="#playbooks">Playbooks</a>
         <a href="#capabilities">Capabilities</a>
-        <a href="#workflow">Onboarding</a>
+        <a href="#workflow">How It Works</a>
+        <a href="#faq">FAQ</a>
       </div>
       <div class="nav-actions">
         <a href="/login" class="nav-login-btn">Client Login</a>
@@ -824,8 +918,10 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </nav>
     <div id="mobileDrawer" class="mobile-drawer">
       <a href="#simulator" onclick="toggleMobileMenu()">Live Engine Demo</a>
-      <a href="#capabilities" onclick="toggleMobileMenu()">Capabilities</a>
+      <a href="#playbooks" onclick="toggleMobileMenu()">Industry Playbooks</a>
+      <a href="#capabilities" onclick="toggleMobileMenu()">4-Card Capabilities</a>
       <a href="#workflow" onclick="toggleMobileMenu()">How It Works</a>
+      <a href="#faq" onclick="toggleMobileMenu()">FAQ</a>
       <div style="height:1px;background:rgba(255,255,255,0.1);margin:4px 0;"></div>
       <a href="/signup" style="color:#fbbf24;font-weight:700;">Activate Invite Key →</a>
     </div>
@@ -833,77 +929,140 @@ LANDING_HTML = f"""<!DOCTYPE html>
 
   <!-- Hero Section -->
   <section class="container-sm" style="padding-top:128px;padding-bottom:64px;text-align:center;">
-    <div class="anim-1" style="display:inline-flex;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.11);font-size:11.5px;color:#d4d4d8;margin-bottom:24px;">
+    <div class="anim-1" style="display:inline-flex;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);font-size:11.5px;color:#d4d4d8;margin-bottom:24px;">
       <span class="dot-live"></span>
       <span>__HERO_BADGE__</span>
     </div>
 
-    <h1 class="anim-2" style="font-size:clamp(2.4rem, 7vw, 4.7rem);font-weight:800;letter-spacing:-0.035em;line-height:1.05;color:#fff;">
+    <h1 class="anim-2" style="font-size:clamp(2.4rem, 7vw, 4.8rem);font-weight:800;letter-spacing:-0.035em;line-height:1.05;color:#fff;">
       Every comment.<br />An instant <span class="grad-text">private DM.</span>
     </h1>
 
-    <p class="anim-3" style="color:#a1a1aa;font-size:clamp(15px, 2.2vw, 19px);max-width:640px;margin:22px auto 0;line-height:1.6;">
-      Precision automation built for high-growth creators & brands. Lock dedicated links to individual Reels, boost engagement with rotating public replies, and capture leads 24/7.
+    <p class="anim-3" style="color:#a1a1aa;font-size:clamp(15px, 2.2vw, 19px);max-width:650px;margin:22px auto 0;line-height:1.6;">
+      Flagship Instagram automation engineered for high-converting creators & brands. Lock unique links to unlimited Reels, double comment velocity with rotating public replies, and capture leads 24/7.
     </p>
 
     <div class="anim-4" style="margin-top:32px;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
       <a href="/signup" class="btn-white">Enter Private Invite Key →</a>
-      <a href="#simulator" class="btn-glass">Experience Live Demo</a>
+      <a href="#simulator" class="btn-glass">Test Live Engine ↓</a>
     </div>
 
-    <div class="anim-4 grid-3" style="max-width:640px;margin:48px auto 0;padding-top:28px;border-top:1px solid rgba(255,255,255,0.1);">
+    <!-- Live Metrics Bar -->
+    <div class="anim-4 grid-4" style="max-width:760px;margin:52px auto 0;padding-top:28px;border-top:1px solid rgba(255,255,255,0.1);">
       <div>
-        <div style="font-size:24px;font-weight:800;">&lt; 0.8s</div>
-        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Webhook Speed</div>
+        <div style="font-size:24px;font-weight:800;">0.41s</div>
+        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Avg DM Speed</div>
       </div>
       <div>
         <div class="grad-text" style="font-size:24px;font-weight:800;">Unlimited</div>
-        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Posts & Reels</div>
+        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Reels & Posts</div>
       </div>
       <div>
-        <div style="font-size:24px;font-weight:800;">100%</div>
-        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Official Meta API</div>
+        <div style="font-size:24px;font-weight:800;">3.4x</div>
+        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Lead Conversion</div>
+      </div>
+      <div>
+        <div style="font-size:24px;font-weight:800;color:#34d399;">Official</div>
+        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Meta Graph API</div>
       </div>
     </div>
   </section>
 
-  <!-- Live Simulator Section -->
-  <section id="simulator" class="container-sm" style="padding-top:24px;padding-bottom:48px;">
-    <div class="card grid-2" style="padding:28px;align-items:center;">
+  <!-- Live Simulator Section (Realistic iPhone 16 Pro + Instagram Reel & DM UI) -->
+  <section id="simulator" class="container-sm" style="padding-top:20px;padding-bottom:48px;">
+    <div class="card grid-2" style="padding:30px;align-items:center;">
       <div>
-        <div style="font-size:11px;font-weight:700;letter-spacing:0.16em;color:#818cf8;text-transform:uppercase;">Real-Time Simulation</div>
-        <h2 style="font-size:clamp(1.6rem, 4vw, 2.2rem);font-weight:700;margin-top:8px;line-height:1.15;">Watch automation fire in milliseconds.</h2>
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.16em;color:#818cf8;text-transform:uppercase;">Interactive Engine</div>
+        <h2 style="font-size:clamp(1.6rem, 4vw, 2.2rem);font-weight:700;margin-top:8px;line-height:1.15;">Watch automation fire in real time.</h2>
         <p style="font-size:13.5px;color:#a1a1aa;margin-top:12px;line-height:1.6;">
-          Tap any keyword below to simulate a follower commenting on your Reel. Watch DropDM send the private DM and post a public comment reply instantly.
+          Tap any trigger keyword below to simulate a follower commenting on your Reel. Watch DropDM post a public reply and deliver the Instagram Direct link in milliseconds.
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;">
           <button onclick="runSim('LINK')" class="btn-white" style="padding:10px 18px;font-size:12.5px;">Comment "LINK"</button>
           <button onclick="runSim('PRICE')" class="btn-glass" style="padding:10px 18px;font-size:12.5px;">Comment "PRICE"</button>
-          <button onclick="runSim('VIP')" class="btn-glass" style="padding:10px 18px;font-size:12.5px;">Comment "VIP"</button>
+          <button onclick="runSim('BROCHURE')" class="btn-glass" style="padding:10px 18px;font-size:12.5px;">Comment "BROCHURE"</button>
+        </div>
+        <div id="webhookConsole" class="mono" style="margin-top:18px;background:#08080c;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:12px;font-size:11px;color:#a1a1aa;">
+          <span style="color:#34d399;">● READY</span> POST /webhook • Awaiting trigger event...
         </div>
       </div>
 
-      <!-- Animated Floating Phone Preview -->
-      <div class="phone-float" style="background:#09090d;border:2px solid rgba(255,255,255,0.16);border-radius:32px;padding:16px;max-width:330px;width:100%;margin:0 auto;box-shadow:0 24px 60px rgba(0,0,0,0.85);">
-        <div style="width:72px;height:14px;background:#000;border-radius:99px;margin:0 auto 14px;"></div>
-        <div style="background:#14141c;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:12px;margin-bottom:12px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-            <strong style="font-size:12.5px;">@your_brand</strong>
-            <span style="font-size:10px;padding:2px 8px;border-radius:99px;background:rgba(16,185,129,0.15);color:#34d399;">Live Reel</span>
+      <!-- Realistic iPhone 16 Pro Titanium Bezel -->
+      <div class="iphone-chassis">
+        <div class="iphone-screen">
+          <div style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:700;color:#e4e4e7;margin-bottom:10px;padding:0 4px;">
+            <span>9:41</span>
+            <div class="dynamic-island"><span class="di-lens"></span></div>
+            <span style="font-size:9.5px;color:#a1a1aa;">5G • 100%</span>
           </div>
-          <p style="font-size:12px;color:#d4d4d8;">Comment <strong style="color:#818cf8;">"LINK"</strong> below and I’ll DM you the private brochure instantly!</p>
-        </div>
-        <div id="simFeed" style="min-height:185px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;font-size:12px;">
-          <div style="text-align:center;color:#71717a;font-size:11.5px;padding:36px 0;">Tap a keyword button to preview →</div>
+
+          <div style="background:linear-gradient(145deg,#151520,#0d0d13);border:1px solid rgba(255,255,255,0.09);border-radius:20px;padding:12px;margin-bottom:12px;">
+            <div style="display:flex;align-items:center;gap:9px;margin-bottom:9px;">
+              <div class="ig-story-ring"><div class="ig-story-inner">D</div></div>
+              <div style="flex:1;">
+                <div style="display:flex;align-items:center;gap:4px;">
+                  <strong style="font-size:12px;color:#fff;">your_brand</strong>
+                  <span style="display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border-radius:50%;background:#38bdf8;color:#000;font-size:8.5px;font-weight:900;">✓</span>
+                </div>
+                <div style="font-size:10px;color:#71717a;">Original Audio • Reels</div>
+              </div>
+              <div style="display:flex;align-items:flex-end;gap:2px;height:14px;padding:2px 6px;border-radius:99px;background:rgba(99,102,241,0.15);">
+                <span class="eq-bar" style="animation-delay:0s;"></span>
+                <span class="eq-bar" style="animation-delay:0.25s;"></span>
+                <span class="eq-bar" style="animation-delay:0.45s;"></span>
+              </div>
+            </div>
+            <p style="font-size:12px;color:#e4e4e7;line-height:1.45;">
+              Comment <span style="color:#a5b4fc;font-weight:700;background:rgba(99,102,241,0.16);padding:1px 6px;border-radius:6px;">"LINK"</span> below and I’ll DM you the private brochure instantly! 👇
+            </p>
+          </div>
+
+          <div id="simFeed" style="min-height:215px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;font-size:12px;">
+            <div style="text-align:center;color:#71717a;font-size:11.5px;padding:46px 0;">Tap a keyword trigger on the left →</div>
+          </div>
+
+          <div style="width:105px;height:4px;background:rgba(255,255,255,0.22);border-radius:99px;margin:14px auto 0;"></div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Capabilities Grid -->
-  <section id="capabilities" class="container" style="padding-top:36px;padding-bottom:48px;">
+  <!-- Interactive Industry Playbooks -->
+  <section id="playbooks" class="container" style="padding-top:36px;padding-bottom:48px;">
+    <div style="text-align:center;margin-bottom:28px;">
+      <span class="mono" style="font-size:11px;color:#fbbf24;font-weight:700;letter-spacing:0.15em;">HIGH-CONVERTING FUNNELS</span>
+      <h2 style="font-size:clamp(1.8rem, 4.5vw, 2.8rem);font-weight:800;margin-top:6px;">Built for every creator & brand model.</h2>
+      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:20px;">
+        <button id="tab-realestate" class="tab-btn active" onclick="switchPlaybook('realestate')">Luxury Real Estate</button>
+        <button id="tab-ecommerce" class="tab-btn" onclick="switchPlaybook('ecommerce')">E-Commerce & Drops</button>
+        <button id="tab-creators" class="tab-btn" onclick="switchPlaybook('creators')">Creators & Coaches</button>
+      </div>
+    </div>
+
+    <div id="playbookCard" class="card grid-3" style="padding:28px;">
+      <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:22px;transition:0.3s;">
+        <div class="mono" style="font-size:11px;color:#818cf8;font-weight:700;">1. REEL CALL-TO-ACTION</div>
+        <h3 id="pbHookTitle" style="font-size:16px;font-weight:700;margin-top:8px;">Property Walkthrough Reel</h3>
+        <p id="pbHookText" style="font-size:13px;color:#a1a1aa;margin-top:8px;">“Comment <b>DUBAI</b> below and I’ll DM you the floor plan, payment schedule & ROI brochure.”</p>
+      </div>
+      <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:22px;transition:0.3s;">
+        <div class="mono" style="font-size:11px;color:#f472b6;font-weight:700;">2. INSTANT AUTO-DM</div>
+        <h3 id="pbDmTitle" style="font-size:16px;font-weight:700;margin-top:8px;">Direct Brochure & WhatsApp Link</h3>
+        <p id="pbDmText" style="font-size:13px;color:#a1a1aa;margin-top:8px;">“Hey! Here is the private PDF brochure + direct WhatsApp priority line: https://wa.me/...”</p>
+      </div>
+      <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:22px;transition:0.3s;">
+        <div class="mono" style="font-size:11px;color:#34d399;font-weight:700;">3. MEASURED IMPACT</div>
+        <h3 id="pbResultTitle" style="font-size:16px;font-weight:700;margin-top:8px;">Zero Cold Leads Lost</h3>
+        <p id="pbResultText" style="font-size:13px;color:#a1a1aa;margin-top:8px;">Prospects receive the brochure within 0.5 seconds while intent is at peak—3.4x higher site-visit bookings.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4-Card Capabilities Grid -->
+  <section id="capabilities" class="container" style="padding-top:28px;padding-bottom:48px;">
     <div style="text-align:center;margin-bottom:32px;">
-      <h2 style="font-size:clamp(1.8rem, 4.5vw, 2.8rem);font-weight:800;">Built like a flagship instrument.</h2>
+      <span class="mono" style="font-size:11px;color:#818cf8;font-weight:700;letter-spacing:0.15em;">CORE ARCHITECTURE</span>
+      <h2 style="font-size:clamp(1.8rem, 4.5vw, 2.8rem);font-weight:800;margin-top:6px;">Built like a flagship instrument.</h2>
       <p style="color:#a1a1aa;font-size:14px;margin-top:6px;">Zero clutter. Pure conversion speed across every single Reel and Post.</p>
     </div>
     <div class="grid-2">
@@ -918,9 +1077,9 @@ LANDING_HTML = f"""<!DOCTYPE html>
         <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Async FastAPI engine dispatches your DM while the prospect is still watching your Reel.</p>
       </div>
       <div class="card card-hover" style="padding:26px;">
-        <span class="mono" style="font-size:12px;color:#fbbf24;font-weight:700;">03 / DEDUPLICATION</span>
+        <span class="mono" style="font-size:12px;color:#fbbf24;font-weight:700;">03 / SMART DEDUPLICATION</span>
         <h3 style="font-size:18px;font-weight:700;margin-top:8px;">Zero Spam Loops</h3>
-        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Smart deduplication ensures each follower gets one clean DM per Reel even if they comment multiple times.</p>
+        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Intelligent deduplication ensures each follower gets one clean DM per Reel even if they comment multiple times.</p>
       </div>
       <div class="card card-hover" style="padding:26px;">
         <span class="mono" style="font-size:12px;color:#34d399;font-weight:700;">04 / EXPLORE BOOST</span>
@@ -930,10 +1089,39 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Onboarding Workflow -->
-  <section id="workflow" class="container-sm" style="padding-top:20px;padding-bottom:64px;">
+  <!-- Manual Replies vs DropDM Comparison -->
+  <section id="compare" class="container-sm" style="padding-top:20px;padding-bottom:48px;">
+    <div style="text-align:center;margin-bottom:28px;">
+      <h2 style="font-size:clamp(1.7rem, 4vw, 2.5rem);font-weight:800;">Stop losing leads in comment sections.</h2>
+      <p style="font-size:13.5px;color:#a1a1aa;margin-top:6px;">See why serious accounts automate every post & reel trigger.</p>
+    </div>
+    <div class="grid-2">
+      <div class="card" style="padding:26px;border-color:rgba(239,68,68,0.22);">
+        <div style="font-size:12px;font-weight:700;color:#f87171;text-transform:uppercase;letter-spacing:0.1em;">Manual DM Workflow</div>
+        <ul style="list-style:none;margin-top:16px;display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:#a1a1aa;">
+          <li>✕ Hours of delay replying to comments manually</li>
+          <li>✕ Prospects lose interest and scroll away</li>
+          <li>✕ “Link in bio” loses 70% of mobile traffic</li>
+          <li>✕ Zero tracking of which Reel drove leads</li>
+        </ul>
+      </div>
+      <div class="card card-hover" style="padding:26px;border-color:rgba(52,211,153,0.38);">
+        <div style="font-size:12px;font-weight:700;color:#34d399;text-transform:uppercase;letter-spacing:0.1em;">DropDM VIP Engine</div>
+        <ul style="list-style:none;margin-top:16px;display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:#e4e4e7;">
+          <li>✓ Sub-second private DM delivery 24/7</li>
+          <li>✓ Unique link locked to each individual Reel</li>
+          <li>✓ Rotating public replies boost Explore reach</li>
+          <li>✓ Smart deduplication prevents spam loops</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- How It Works / Activated in 60 Seconds -->
+  <section id="workflow" class="container-sm" style="padding-top:20px;padding-bottom:48px;">
     <div class="card" style="padding:32px;text-align:center;">
-      <h2 style="font-size:clamp(1.7rem, 4vw, 2.4rem);font-weight:800;">Activated in 60 seconds.</h2>
+      <span class="mono" style="font-size:11px;color:#34d399;font-weight:700;letter-spacing:0.15em;">HOW IT WORKS</span>
+      <h2 style="font-size:clamp(1.7rem, 4vw, 2.4rem);font-weight:800;margin-top:6px;">Activated in 60 seconds.</h2>
       <p style="font-size:13px;color:#a1a1aa;margin-top:6px;">Official Meta OAuth — your Instagram password never touches our servers.</p>
       <div class="grid-3" style="text-align:left;margin-top:28px;">
         <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;transition:0.3s;">
@@ -958,6 +1146,38 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </div>
   </section>
 
+  <!-- Interactive FAQ -->
+  <section id="faq" class="container-sm" style="padding-top:16px;padding-bottom:64px;">
+    <div class="card" style="padding:30px;">
+      <h2 style="font-size:24px;font-weight:800;margin-bottom:8px;">Frequently Asked Questions</h2>
+      <p style="font-size:13px;color:#a1a1aa;margin-bottom:14px;">Everything you need to know about DropDM security & automation.</p>
+
+      <div class="faq-item open">
+        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+          <span>Is DropDM 100% safe for my Instagram account?</span>
+          <span style="color:#818cf8;">+</span>
+        </button>
+        <div class="faq-a">Yes. DropDM uses the official Meta Instagram Graph API with standard OAuth authorization—we never ask for your Instagram password or use unauthorized bots.</div>
+      </div>
+
+      <div class="faq-item">
+        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+          <span>Can I set different links for different Reels?</span>
+          <span style="color:#818cf8;">+</span>
+        </button>
+        <div class="faq-a">Yes! Your VIP studio loads your live Instagram Posts & Reels so you can lock separate keywords and DM links to unlimited individual Reels.</div>
+      </div>
+
+      <div class="faq-item" style="border-bottom:none;">
+        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
+          <span>What happens if someone comments multiple times on the same Reel?</span>
+          <span style="color:#818cf8;">+</span>
+        </button>
+        <div class="faq-a">DropDM includes built-in smart deduplication so each follower receives only one clean DM per Reel trigger, preventing duplicate spam messages.</div>
+      </div>
+    </div>
+  </section>
+
   <!-- Footer -->
   <footer style="position:relative;z-index:1;border-top:1px solid rgba(255,255,255,0.1);padding:28px 0;font-size:12px;color:#71717a;">
     <div class="container" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;">
@@ -975,17 +1195,82 @@ LANDING_HTML = f"""<!DOCTYPE html>
     const simReplies = {{
       LINK: "Hey! Here is your private link & full brochure: https://yourbrand.com/drop 🔥",
       PRICE: "Just sent complete pricing & availability details straight to your inbox!",
-      VIP: "VIP priority access unlocked! View the exclusive catalog here: https://yourbrand.com/vip"
+      BROCHURE: "VIP brochure unlocked! Download the full PDF & book a call here: https://yourbrand.com/vip"
     }};
     function runSim(kw) {{
       const feed = document.getElementById("simFeed");
-      feed.innerHTML = `<div class="msg-pop" style="background:#181822;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:8px 12px;align-self:flex-start;"><span style="color:#a1a1aa;">@prospect:</span> <b>${{kw}}</b></div>`;
+      const con = document.getElementById("webhookConsole");
+      con.innerHTML = `<span style="color:#fbbf24;">⚡ EVENT</span> Comment "${{kw}}" received → Matching rule...`;
+      feed.innerHTML = `
+        <div class="msg-pop" style="display:flex;align-items:center;gap:8px;background:#16161f;border:1px solid rgba(255,255,255,0.09);border-radius:16px;padding:8px 11px;align-self:flex-start;">
+          <span style="width:20px;height:20px;border-radius:50%;background:#27273a;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">P</span>
+          <div><span style="color:#a1a1aa;font-size:11px;">prospect_99</span> <b style="color:#fff;">${{kw}}</b></div>
+        </div>`;
       setTimeout(() => {{
-        feed.innerHTML += `<div class="msg-pop" style="background:rgba(255,255,255,0.06);border-radius:12px;padding:6px 10px;align-self:flex-start;font-size:11px;color:#d4d4d8;">↳ <b>@your_brand:</b> Sent you a DM! Check message requests ✨</div>`;
-      }}, 300);
+        feed.innerHTML += `
+          <div class="msg-pop" style="background:rgba(255,255,255,0.05);border-left:2px solid #818cf8;border-radius:10px;padding:6px 10px;margin-left:14px;align-self:flex-start;font-size:11px;color:#d4d4d8;">
+            <b>your_brand</b> ✓ Sent you a DM! Check message requests ✨
+          </div>
+          <div id="typingRow" class="msg-pop" style="align-self:flex-end;background:#1c1c28;border-radius:14px;padding:7px 12px;display:flex;gap:4px;align-items:center;">
+            <span class="t-dot" style="animation-delay:0s;"></span>
+            <span class="t-dot" style="animation-delay:0.2s;"></span>
+            <span class="t-dot" style="animation-delay:0.4s;"></span>
+          </div>`;
+      }}, 260);
       setTimeout(() => {{
-        feed.innerHTML += `<div class="msg-pop" style="background:linear-gradient(135deg,#6366f1,#9333ea);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 13px;align-self:flex-end;max-width:86%;box-shadow:0 10px 25px rgba(99,102,241,0.35);"><div style="font-size:10px;opacity:0.8;margin-bottom:2px;">Instagram Direct • Just now</div>${{simReplies[kw]}}</div>`;
-      }}, 650);
+        const tr = document.getElementById("typingRow");
+        if (tr) tr.remove();
+        feed.innerHTML += `
+          <div class="msg-pop" style="background:linear-gradient(135deg,#6366f1 0%,#a855f7 55%,#ec4899 100%);color:#fff;border-radius:18px 18px 4px 18px;padding:10px 13px;align-self:flex-end;max-width:88%;box-shadow:0 12px 28px rgba(99,102,241,0.38);">
+            <div style="display:flex;justify-content:space-between;font-size:9.5px;opacity:0.85;margin-bottom:3px;">
+              <span>Instagram Direct</span><span>Seen just now</span>
+            </div>
+            <div style="line-height:1.4;">${{simReplies[kw]}}</div>
+          </div>`;
+        con.innerHTML = `<span style="color:#34d399;">✓ 200 OK</span> DM + Public Reply delivered in <b>410ms</b>`;
+      }}, 720);
+    }}
+
+    const playbooks = {{
+      realestate: {{
+        hT: "Property Walkthrough Reel",
+        hX: "“Comment <b>DUBAI</b> below and I’ll DM you the floor plan, payment schedule & ROI brochure.”",
+        dT: "Direct Brochure & WhatsApp Link",
+        dX: "“Hey! Here is the private PDF brochure + direct WhatsApp priority line: https://wa.me/...”",
+        rT: "Zero Cold Leads Lost",
+        rX: "Prospects receive the brochure within 0.5 seconds while intent is at peak—3.4x higher site-visit bookings."
+      }},
+      ecommerce: {{
+        hT: "New Collection Drop Reel",
+        hX: "“Comment <b>DROP</b> to get the direct checkout link & secret 15% launch code in your DM!”",
+        dT: "Instant Checkout & Coupon DM",
+        dX: "“Your VIP link is live! Shop before stock sells out: https://store.com/drop (Code: VIP15)”",
+        rT: "3x Higher Checkout Rate",
+        rX: "Eliminates 'link in bio' friction and sends buyers straight to the exact product page."
+      }},
+      creators: {{
+        hT: "Tutorial / Resource Breakdown Reel",
+        hX: "“Comment <b>GUIDE</b> and I’ll send you the exact Notion template & step-by-step checklist.”",
+        dT: "Automated Resource Delivery",
+        dX: "“Here is your free template link! Let me know once you duplicate it: https://notion.so/...”",
+        rT: "Viral Comment Velocity",
+        rX: "Rotating public replies double your comment count and push Reels onto the Explore feed."
+      }}
+    }};
+    function switchPlaybook(key) {{
+      ["realestate", "ecommerce", "creators"].forEach(k => document.getElementById("tab-" + k).classList.toggle("active", k === key));
+      const p = playbooks[key];
+      const card = document.getElementById("playbookCard");
+      card.style.opacity = "0.6";
+      setTimeout(() => {{
+        document.getElementById("pbHookTitle").innerText = p.hT;
+        document.getElementById("pbHookText").innerHTML = p.hX;
+        document.getElementById("pbDmTitle").innerText = p.dT;
+        document.getElementById("pbDmText").innerHTML = p.dX;
+        document.getElementById("pbResultTitle").innerText = p.rT;
+        document.getElementById("pbResultText").innerHTML = p.rX;
+        card.style.opacity = "1";
+      }}, 140);
     }}
   </script>
 </body>
@@ -997,7 +1282,7 @@ AUTH_HTML = f"""<!DOCTYPE html>
   <title>DropDM — Vault Access</title>
   {FAST_HEAD}
 </head>
-<body style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;">
+<body style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:16px;">
   <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
   <div class="card anim-1" style="position:relative;z-index:1;width:100%;max-width:420px;padding:30px;">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
@@ -1302,7 +1587,7 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
 </head>
 <body style="padding-bottom:60px;">
   <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
-  <div id="gateBox" style="position:relative;z-index:1;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;">
+  <div id="gateBox" style="position:relative;z-index:1;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:16px;">
     <div class="card anim-1" style="width:100%;max-width:380px;padding:28px;">
       <a href="/" class="brand" style="font-size:13px;color:#a1a1aa;">
         <span class="brand-icon" style="width:24px;height:24px;font-size:11px;">D</span>
@@ -1495,7 +1780,7 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
 LEGAL_HTML = f"""<!DOCTYPE html>
 <html lang="en">
 <head><title>DropDM — Legal</title>{FAST_HEAD}</head>
-<body style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;">
+<body style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;">
   <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
   <div class="card anim-1" style="position:relative;z-index:1;max-width:640px;padding:32px;display:flex;flex-direction:column;gap:16px;">
     <a href="/" style="font-size:13px;color:#818cf8;">← Back to DropDM</a>
