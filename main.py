@@ -550,7 +550,7 @@ async def save_settings(request: Request):
     return {"ok": True}
 
 
-# ---------------- ZERO-DEPENDENCY APPLE-GRADE NATIVE CSS ----------------
+# ---------------- ULTRA-FAST GPU-ACCELERATED LUXURY CSS ----------------
 
 FAST_HEAD = """
   <meta charset="UTF-8" />
@@ -559,9 +559,13 @@ FAST_HEAD = """
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
     body {
-      background: radial-gradient(circle at 20% 0%, rgba(99,102,241,0.22), transparent 42%),
-                  radial-gradient(circle at 85% 15%, rgba(236,72,153,0.16), transparent 42%),
-                  #050507;
+      background-color: #050507;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.025) 1px, transparent 1px),
+        radial-gradient(circle at 18% 0%, rgba(99,102,241,0.24), transparent 44%),
+        radial-gradient(circle at 85% 15%, rgba(236,72,153,0.18), transparent 44%);
+      background-size: 54px 54px, 54px 54px, 100% 100%, 100% 100%;
       color: #f4f4f6;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
       line-height: 1.5;
@@ -573,62 +577,104 @@ FAST_HEAD = """
     button { cursor: pointer; border: none; background: none; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 
-    /* Layout Helpers */
-    .container { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 20px; }
-    .container-sm { width: 100%; max-width: 960px; margin: 0 auto; padding: 0 20px; }
+    /* Ambient Animated Glow Orbs (GPU translate3d only - zero Safari lag) */
+    .glow-stage { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+    .glow-orb {
+      position: absolute; border-radius: 50%; will-change: transform;
+      animation: orbFloat 12s ease-in-out infinite alternate;
+    }
+    .glow-1 {
+      width: 380px; height: 380px; top: -110px; left: -90px;
+      background: radial-gradient(circle, rgba(99,102,241,0.32) 0%, transparent 70%);
+    }
+    .glow-2 {
+      width: 340px; height: 340px; top: 28%; right: -110px;
+      background: radial-gradient(circle, rgba(236,72,153,0.26) 0%, transparent 70%);
+      animation-delay: -6s;
+    }
+    @keyframes orbFloat {
+      0% { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(32px, 28px, 0) scale(1.14); }
+    }
 
-    /* Cards (Zero Heavy Blur Lag on iOS Safari) */
+    /* Layout Helpers */
+    .container { position: relative; z-index: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+    .container-sm { position: relative; z-index: 1; width: 100%; max-width: 960px; margin: 0 auto; padding: 0 20px; }
+
+    /* Luxury Cards + Interactive Hover & Spotlight */
     .card {
-      background: rgba(18, 18, 25, 0.92);
+      position: relative;
+      background: linear-gradient(180deg, rgba(24,24,33,0.88) 0%, rgba(13,13,18,0.95) 100%);
       border: 1px solid rgba(255, 255, 255, 0.1);
       border-radius: 24px;
-      box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.75);
-      transition: transform 0.25s ease, border-color 0.25s ease;
+      box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255,255,255,0.08);
+      transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s ease, box-shadow 0.35s ease;
     }
-    @media (hover: hover) {
-      .card-hover:hover { transform: translateY(-4px); border-color: rgba(255,255,255,0.22); }
+    .card-hover:hover {
+      transform: translateY(-5px) scale(1.008);
+      border-color: rgba(129, 140, 248, 0.35);
+      box-shadow: 0 28px 55px -15px rgba(99,102,241,0.22), inset 0 1px 0 rgba(255,255,255,0.14);
     }
 
-    /* Buttons */
+    /* Shimmer Primary Button */
     .btn-white {
+      position: relative; overflow: hidden;
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       background: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
       color: #09090b; font-weight: 600; font-size: 14px;
       padding: 13px 26px; border-radius: 999px;
-      box-shadow: 0 8px 24px -6px rgba(255,255,255,0.28);
-      transition: transform 0.2s ease, opacity 0.2s ease;
+      box-shadow: 0 8px 26px -6px rgba(255,255,255,0.3);
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
     }
+    .btn-white:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 14px 32px -6px rgba(255,255,255,0.4); }
     .btn-white:active { transform: scale(0.97); }
+    .btn-white::after {
+      content: ""; position: absolute; top: 0; left: -130%; width: 55%; height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.85), transparent);
+      transform: skewX(-20deg);
+      animation: btnShimmer 4.5s infinite;
+    }
+    @keyframes btnShimmer {
+      0%, 70% { left: -130%; }
+      100% { left: 160%; }
+    }
+
     .btn-glass {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.13);
       color: #f4f4f6; font-weight: 500; font-size: 14px;
       padding: 13px 26px; border-radius: 999px;
-      transition: background 0.2s ease, transform 0.2s ease;
+      transition: background 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
     }
+    .btn-glass:hover { background: rgba(255,255,255,0.11); border-color: rgba(255,255,255,0.24); transform: translateY(-2px); }
     .btn-glass:active { transform: scale(0.97); }
+
     .btn-grad {
       display: inline-flex; align-items: center; justify-content: center;
       background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);
       color: #fff; font-weight: 600; font-size: 12px;
       padding: 9px 18px; border-radius: 999px;
+      box-shadow: 0 6px 20px -4px rgba(99,102,241,0.45);
+      transition: transform 0.2s ease, opacity 0.2s ease;
     }
+    .btn-grad:hover { transform: translateY(-1px); opacity: 0.95; }
 
     /* Form Inputs */
     .inp {
-      width: 100%; background: #0a0a0f;
+      width: 100%; background: #09090e;
       border: 1px solid rgba(255,255,255,0.12);
       border-radius: 14px; padding: 12px 15px; font-size: 14px;
-      transition: border-color 0.2s ease;
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
-    .inp:focus { outline: none; border-color: #818cf8; }
+    .inp:focus { outline: none; border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99,102,241,0.18); }
 
     /* Navbar + Mobile Hamburger */
     .nav-wrap { position: fixed; top: 12px; left: 0; right: 0; z-index: 100; padding: 0 14px; }
     .nav-bar {
-      max-width: 1080px; margin: 0 auto; height: 56px; padding: 0 18px;
-      background: rgba(14, 14, 20, 0.94); border: 1px solid rgba(255,255,255,0.11);
+      max-width: 1080px; margin: 0 auto; height: 56px; padding: 0 16px;
+      background: rgba(14, 14, 20, 0.94); border: 1px solid rgba(255,255,255,0.12);
       border-radius: 999px; display: flex; align-items: center; justify-content: space-between;
+      box-shadow: 0 14px 35px -10px rgba(0,0,0,0.8);
     }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
     .brand-icon {
@@ -636,34 +682,68 @@ FAST_HEAD = """
       background: linear-gradient(135deg, #6366f1, #ec4899, #f59e0b);
       display: flex; align-items: center; justify-content: center;
       color: #fff; font-weight: 800; font-size: 13px;
+      box-shadow: 0 4px 14px rgba(99,102,241,0.45);
     }
     .nav-links { display: flex; align-items: center; gap: 28px; font-size: 13px; color: #a1a1aa; }
+    .nav-links a { transition: color 0.2s ease; }
     .nav-links a:hover { color: #fff; }
-    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .nav-actions { display: flex; align-items: center; gap: 8px; }
+    .nav-login-btn {
+      font-size: 12.5px; font-weight: 600; color: #f4f4f6;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+      padding: 8px 15px; border-radius: 999px; transition: background 0.2s ease;
+    }
+    .nav-login-btn:hover { background: rgba(255,255,255,0.14); }
     .ham-btn {
-      display: none; width: 38px; height: 38px; border-radius: 12px;
-      background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12);
+      display: none; width: 38px; height: 38px; border-radius: 999px;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
       align-items: center; justify-content: center; flex-direction: column; gap: 4px;
     }
-    .ham-btn span { width: 18px; height: 2px; background: #fff; border-radius: 2px; transition: 0.25s; }
+    .ham-btn span { width: 16px; height: 2px; background: #fff; border-radius: 2px; transition: transform 0.25s ease, opacity 0.25s ease; }
+    .ham-btn.active span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+    .ham-btn.active span:nth-child(2) { opacity: 0; }
+    .ham-btn.active span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+    @keyframes drawerDrop { from { opacity: 0; transform: translateY(-10px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
     .mobile-drawer {
-      display: none; max-width: 1080px; margin: 8px auto 0; padding: 16px;
-      background: rgba(14, 14, 20, 0.98); border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 22px; flex-direction: column; gap: 10px;
+      display: none; max-width: 1080px; margin: 8px auto 0; padding: 14px;
+      background: rgba(14, 14, 20, 0.98); border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 22px; flex-direction: column; gap: 6px;
+      box-shadow: 0 24px 50px rgba(0,0,0,0.85);
     }
-    .mobile-drawer.open { display: flex; }
-    .mobile-drawer a { padding: 10px 12px; border-radius: 12px; font-size: 14px; color: #e4e4e7; }
-    .mobile-drawer a:hover { background: rgba(255,255,255,0.06); }
+    .mobile-drawer.open { display: flex; animation: drawerDrop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+    .mobile-drawer a { padding: 11px 14px; border-radius: 12px; font-size: 14px; color: #e4e4e7; transition: background 0.2s; }
+    .mobile-drawer a:hover { background: rgba(255,255,255,0.07); }
+
     @media (max-width: 768px) {
       .nav-links, .desktop-only { display: none !important; }
       .ham-btn { display: flex; }
     }
 
-    /* Gradients & Animations (Always Visible - Zero Opacity-0 Stuck Bug) */
-    .grad-text { background: linear-gradient(135deg, #818cf8 0%, #f472b6 50%, #fbbf24 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    @keyframes fadeUp { from { opacity: 0.85; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-    .anim-in { animation: fadeUp 0.45s ease-out both; }
-    @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.3); } }
+    /* Animated Gradient Text & Entrance Keyframes (Never Hidden / Never Stuck) */
+    @keyframes gradFlow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+    .grad-text {
+      background: linear-gradient(135deg, #818cf8, #f472b6, #fbbf24, #818cf8);
+      background-size: 240% 240%;
+      animation: gradFlow 6s ease infinite;
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    @keyframes riseIn {
+      0% { opacity: 0.2; transform: translate3d(0, 18px, 0) scale(0.985); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    }
+    .anim-1 { animation: riseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.02s both; }
+    .anim-2 { animation: riseIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both; }
+    .anim-3 { animation: riseIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both; }
+    .anim-4 { animation: riseIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.26s both; }
+
+    @keyframes phoneLevitate { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -9px, 0); } }
+    .phone-float { animation: phoneLevitate 5.5s ease-in-out infinite; will-change: transform; }
+
+    @keyframes msgPop { 0% { opacity: 0; transform: translateY(12px) scale(0.94); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+    .msg-pop { animation: msgPop 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.35); } }
     .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; display: inline-block; animation: pulseDot 1.8s infinite; }
 
     /* Grids */
@@ -684,11 +764,11 @@ FAST_HEAD = """
     /* Toast */
     #toast {
       position: fixed; bottom: 20px; right: 20px; z-index: 9999;
-      background: #181822; border: 1px solid rgba(129,140,248,0.4);
+      background: #181822; border: 1px solid rgba(129,140,248,0.45);
       padding: 12px 18px; border-radius: 16px; font-size: 13px; font-weight: 500;
-      display: none; align-items: center; gap: 8px; box-shadow: 0 12px 30px rgba(0,0,0,0.8);
+      display: none; align-items: center; gap: 8px; box-shadow: 0 12px 30px rgba(0,0,0,0.85);
     }
-    #toast.show { display: flex; }
+    #toast.show { display: flex; animation: msgPop 0.3s ease forwards; }
   </style>
 """
 
@@ -702,7 +782,10 @@ FAST_SCRIPTS = """
       setTimeout(() => t.classList.remove("show"), 2500);
     }
     function toggleMobileMenu() {
-      document.getElementById("mobileDrawer").classList.toggle("open");
+      const d = document.getElementById("mobileDrawer");
+      const b = document.getElementById("hamBtn");
+      if (d) d.classList.toggle("open");
+      if (b) b.classList.toggle("active");
     }
   </script>
 """
@@ -717,7 +800,9 @@ LANDING_HTML = f"""<!DOCTYPE html>
   {FAST_HEAD}
 </head>
 <body>
-  <!-- Navbar with Mobile Hamburger -->
+  <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
+
+  <!-- Navbar: Mobile has Client Login BEFORE Hamburger (no Activate Key clutter) -->
   <div class="nav-wrap">
     <nav class="nav-bar">
       <a href="/" class="brand">
@@ -730,9 +815,9 @@ LANDING_HTML = f"""<!DOCTYPE html>
         <a href="#workflow">Onboarding</a>
       </div>
       <div class="nav-actions">
-        <a href="/login" class="desktop-only" style="font-size:13px;color:#d4d4d8;padding:8px 14px;">Client Login</a>
-        <a href="/signup" class="btn-white" style="padding:8px 16px;font-size:12.5px;">Activate Key</a>
-        <button class="ham-btn" onclick="toggleMobileMenu()" aria-label="Menu">
+        <a href="/login" class="nav-login-btn">Client Login</a>
+        <a href="/signup" class="btn-white desktop-only" style="padding:8px 16px;font-size:12.5px;">Activate Key</a>
+        <button id="hamBtn" class="ham-btn" onclick="toggleMobileMenu()" aria-label="Menu">
           <span></span><span></span><span></span>
         </button>
       </div>
@@ -742,32 +827,31 @@ LANDING_HTML = f"""<!DOCTYPE html>
       <a href="#capabilities" onclick="toggleMobileMenu()">Capabilities</a>
       <a href="#workflow" onclick="toggleMobileMenu()">How It Works</a>
       <div style="height:1px;background:rgba(255,255,255,0.1);margin:4px 0;"></div>
-      <a href="/login" style="color:#a5b4fc;font-weight:600;">Client Login →</a>
-      <a href="/signup" style="color:#fbbf24;font-weight:600;">Activate Invite Key →</a>
+      <a href="/signup" style="color:#fbbf24;font-weight:700;">Activate Invite Key →</a>
     </div>
   </div>
 
   <!-- Hero Section -->
-  <section class="container-sm anim-in" style="padding-top:128px;padding-bottom:64px;text-align:center;">
-    <div style="display:inline-flex;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);font-size:11.5px;color:#d4d4d8;margin-bottom:24px;">
+  <section class="container-sm" style="padding-top:128px;padding-bottom:64px;text-align:center;">
+    <div class="anim-1" style="display:inline-flex;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.11);font-size:11.5px;color:#d4d4d8;margin-bottom:24px;">
       <span class="dot-live"></span>
       <span>__HERO_BADGE__</span>
     </div>
 
-    <h1 style="font-size:clamp(2.4rem, 7vw, 4.7rem);font-weight:800;letter-spacing:-0.035em;line-height:1.05;color:#fff;">
+    <h1 class="anim-2" style="font-size:clamp(2.4rem, 7vw, 4.7rem);font-weight:800;letter-spacing:-0.035em;line-height:1.05;color:#fff;">
       Every comment.<br />An instant <span class="grad-text">private DM.</span>
     </h1>
 
-    <p style="color:#a1a1aa;font-size:clamp(15px, 2.2vw, 19px);max-width:640px;margin:22px auto 0;line-height:1.6;">
+    <p class="anim-3" style="color:#a1a1aa;font-size:clamp(15px, 2.2vw, 19px);max-width:640px;margin:22px auto 0;line-height:1.6;">
       Precision automation built for high-growth creators & brands. Lock dedicated links to individual Reels, boost engagement with rotating public replies, and capture leads 24/7.
     </p>
 
-    <div style="margin-top:32px;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
+    <div class="anim-4" style="margin-top:32px;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
       <a href="/signup" class="btn-white">Enter Private Invite Key →</a>
       <a href="#simulator" class="btn-glass">Experience Live Demo</a>
     </div>
 
-    <div class="grid-3" style="max-width:640px;margin:48px auto 0;padding-top:28px;border-top:1px solid rgba(255,255,255,0.1);">
+    <div class="anim-4 grid-3" style="max-width:640px;margin:48px auto 0;padding-top:28px;border-top:1px solid rgba(255,255,255,0.1);">
       <div>
         <div style="font-size:24px;font-weight:800;">&lt; 0.8s</div>
         <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Webhook Speed</div>
@@ -799,8 +883,8 @@ LANDING_HTML = f"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- Phone Preview -->
-      <div style="background:#09090d;border:2px solid rgba(255,255,255,0.14);border-radius:32px;padding:16px;max-width:330px;width:100%;margin:0 auto;">
+      <!-- Animated Floating Phone Preview -->
+      <div class="phone-float" style="background:#09090d;border:2px solid rgba(255,255,255,0.16);border-radius:32px;padding:16px;max-width:330px;width:100%;margin:0 auto;box-shadow:0 24px 60px rgba(0,0,0,0.85);">
         <div style="width:72px;height:14px;background:#000;border-radius:99px;margin:0 auto 14px;"></div>
         <div style="background:#14141c;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:12px;margin-bottom:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
@@ -852,17 +936,17 @@ LANDING_HTML = f"""<!DOCTYPE html>
       <h2 style="font-size:clamp(1.7rem, 4vw, 2.4rem);font-weight:800;">Activated in 60 seconds.</h2>
       <p style="font-size:13px;color:#a1a1aa;margin-top:6px;">Official Meta OAuth — your Instagram password never touches our servers.</p>
       <div class="grid-3" style="text-align:left;margin-top:28px;">
-        <div style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;">
+        <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;transition:0.3s;">
           <div class="mono" style="font-size:11px;color:#818cf8;font-weight:700;">STEP 01</div>
           <h3 style="font-size:15px;font-weight:700;margin-top:6px;">Redeem Invite Key</h3>
           <p style="font-size:12.5px;color:#a1a1aa;margin-top:6px;">Unlock your private VIP workspace with your single-use activation code.</p>
         </div>
-        <div style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;">
+        <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;transition:0.3s;">
           <div class="mono" style="font-size:11px;color:#f472b6;font-weight:700;">STEP 02</div>
           <h3 style="font-size:15px;font-weight:700;margin-top:6px;">One-Click Meta Login</h3>
           <p style="font-size:12.5px;color:#a1a1aa;margin-top:6px;">Connect your Instagram Business or Creator account via official Meta OAuth.</p>
         </div>
-        <div style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;">
+        <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;transition:0.3s;">
           <div class="mono" style="font-size:11px;color:#34d399;font-weight:700;">STEP 03</div>
           <h3 style="font-size:15px;font-weight:700;margin-top:6px;">Automate Unlimited Reels</h3>
           <p style="font-size:12.5px;color:#a1a1aa;margin-top:6px;">Select Reels, set keywords, and let DropDM reply & DM 24/7.</p>
@@ -875,7 +959,7 @@ LANDING_HTML = f"""<!DOCTYPE html>
   </section>
 
   <!-- Footer -->
-  <footer style="border-top:1px solid rgba(255,255,255,0.1);padding:28px 0;font-size:12px;color:#71717a;">
+  <footer style="position:relative;z-index:1;border-top:1px solid rgba(255,255,255,0.1);padding:28px 0;font-size:12px;color:#71717a;">
     <div class="container" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;">
       <span>© 2026 DropDM • Private Automation Infrastructure</span>
       <div style="display:flex;gap:20px;">
@@ -895,12 +979,12 @@ LANDING_HTML = f"""<!DOCTYPE html>
     }};
     function runSim(kw) {{
       const feed = document.getElementById("simFeed");
-      feed.innerHTML = `<div class="anim-in" style="background:#181822;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:8px 12px;align-self:flex-start;"><span style="color:#a1a1aa;">@prospect:</span> <b>${{kw}}</b></div>`;
+      feed.innerHTML = `<div class="msg-pop" style="background:#181822;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:8px 12px;align-self:flex-start;"><span style="color:#a1a1aa;">@prospect:</span> <b>${{kw}}</b></div>`;
       setTimeout(() => {{
-        feed.innerHTML += `<div class="anim-in" style="background:rgba(255,255,255,0.06);border-radius:12px;padding:6px 10px;align-self:flex-start;font-size:11px;color:#d4d4d8;">↳ <b>@your_brand:</b> Sent you a DM! Check message requests ✨</div>`;
+        feed.innerHTML += `<div class="msg-pop" style="background:rgba(255,255,255,0.06);border-radius:12px;padding:6px 10px;align-self:flex-start;font-size:11px;color:#d4d4d8;">↳ <b>@your_brand:</b> Sent you a DM! Check message requests ✨</div>`;
       }}, 300);
       setTimeout(() => {{
-        feed.innerHTML += `<div class="anim-in" style="background:linear-gradient(135deg,#6366f1,#9333ea);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 13px;align-self:flex-end;max-width:86%;"><div style="font-size:10px;opacity:0.8;margin-bottom:2px;">Instagram Direct • Just now</div>${{simReplies[kw]}}</div>`;
+        feed.innerHTML += `<div class="msg-pop" style="background:linear-gradient(135deg,#6366f1,#9333ea);color:#fff;border-radius:16px 16px 4px 16px;padding:10px 13px;align-self:flex-end;max-width:86%;box-shadow:0 10px 25px rgba(99,102,241,0.35);"><div style="font-size:10px;opacity:0.8;margin-bottom:2px;">Instagram Direct • Just now</div>${{simReplies[kw]}}</div>`;
       }}, 650);
     }}
   </script>
@@ -914,7 +998,8 @@ AUTH_HTML = f"""<!DOCTYPE html>
   {FAST_HEAD}
 </head>
 <body style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;">
-  <div class="card anim-in" style="width:100%;max-width:420px;padding:30px;">
+  <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
+  <div class="card anim-1" style="position:relative;z-index:1;width:100%;max-width:420px;padding:30px;">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
       <a href="/" class="brand" style="font-size:13px;color:#a1a1aa;">
         <span class="brand-icon" style="width:24px;height:24px;font-size:11px;">D</span>
@@ -998,6 +1083,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
   {FAST_HEAD}
 </head>
 <body style="padding-bottom:60px;">
+  <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
   <div class="nav-wrap" style="position:sticky;top:10px;">
     <nav class="nav-bar">
       <div style="display:flex;align-items:center;gap:10px;">
@@ -1013,28 +1099,26 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
   </div>
 
   <main class="container" style="padding-top:28px;display:flex;flex-direction:column;gap:24px;">
-    <!-- KPIs -->
-    <div class="grid-4">
-      <div class="card" style="padding:18px;">
+    <div class="grid-4 anim-1">
+      <div class="card card-hover" style="padding:18px;">
         <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Active Rules</div>
         <div id="kpiRules" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
       </div>
-      <div class="card" style="padding:18px;">
+      <div class="card card-hover" style="padding:18px;">
         <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Total DMs Sent</div>
         <div id="kpiDms" class="grad-text" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
       </div>
-      <div class="card" style="padding:18px;">
+      <div class="card card-hover" style="padding:18px;">
         <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Posts & Reels</div>
         <div style="font-size:22px;font-weight:800;margin-top:4px;">Unlimited</div>
       </div>
-      <div class="card" style="padding:18px;">
+      <div class="card card-hover" style="padding:18px;">
         <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Status</div>
         <div style="font-size:13px;font-weight:700;color:#34d399;margin-top:8px;">● Online 24/7</div>
       </div>
     </div>
 
-    <!-- Automation Builder -->
-    <section class="card" style="padding:24px;display:flex;flex-direction:column;gap:16px;">
+    <section class="card anim-2" style="padding:24px;display:flex;flex-direction:column;gap:16px;">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <div>
           <h2 id="formTitle" style="font-size:17px;font-weight:700;">Create Reel / Post Automation</h2>
@@ -1063,14 +1147,12 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       </div>
     </section>
 
-    <!-- Active Automations -->
-    <section style="display:flex;flex-direction:column;gap:14px;">
+    <section class="anim-3" style="display:flex;flex-direction:column;gap:14px;">
       <h2 style="font-size:17px;font-weight:700;">Your Automations</h2>
       <div id="rulesList" class="grid-2"></div>
     </section>
 
-    <!-- Public Reply Settings -->
-    <section class="card" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
+    <section class="card anim-4" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
       <div style="display:flex;justify-content:space-between;align-items:center;">
         <div>
           <h2 style="font-size:16px;font-weight:700;">Public Comment Auto-Replies</h2>
@@ -1082,8 +1164,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       <div><button onclick="saveSettings()" class="btn-glass" style="padding:10px 20px;font-size:12.5px;">Save Reply Settings</button></div>
     </section>
 
-    <!-- Logs -->
-    <section class="card" style="padding:24px;">
+    <section class="card anim-4" style="padding:24px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
         <h2 style="font-size:16px;font-weight:700;">Recent Auto-DM Activity</h2>
         <button onclick="loadState()" style="font-size:12px;color:#818cf8;">Refresh</button>
@@ -1136,7 +1217,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       document.getElementById("kpiDms").textContent = data.rules.reduce((s, r) => s + (r.hits || 0), 0);
 
       document.getElementById("rulesList").innerHTML = data.rules.length ? data.rules.map(r => `
-        <div class="card" style="padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
+        <div class="card card-hover" style="padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <span class="mono" style="background:rgba(99,102,241,0.18);color:#a5b4fc;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;">#${{r.keyword}}</span>
@@ -1220,8 +1301,9 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
   {FAST_HEAD}
 </head>
 <body style="padding-bottom:60px;">
-  <div id="gateBox" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;">
-    <div class="card anim-in" style="width:100%;max-width:380px;padding:28px;">
+  <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
+  <div id="gateBox" style="position:relative;z-index:1;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;">
+    <div class="card anim-1" style="width:100%;max-width:380px;padding:28px;">
       <a href="/" class="brand" style="font-size:13px;color:#a1a1aa;">
         <span class="brand-icon" style="width:24px;height:24px;font-size:11px;">D</span>
         <span>DropDM Home</span>
@@ -1246,22 +1328,22 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
     </div>
 
     <div class="container" style="padding-top:28px;display:flex;flex-direction:column;gap:24px;">
-      <div class="grid-3">
-        <div class="card" style="padding:18px;">
+      <div class="grid-3 anim-1">
+        <div class="card card-hover" style="padding:18px;">
           <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Invite Keys</div>
           <div id="statKeys" style="font-size:24px;font-weight:800;color:#fbbf24;margin-top:4px;">0</div>
         </div>
-        <div class="card" style="padding:18px;">
+        <div class="card card-hover" style="padding:18px;">
           <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Active Clients</div>
           <div id="statUsers" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
         </div>
-        <div class="card" style="padding:18px;">
+        <div class="card card-hover" style="padding:18px;">
           <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Total DMs Fired</div>
           <div id="statDms" class="grad-text" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
         </div>
       </div>
 
-      <section class="card" style="padding:24px;display:flex;flex-direction:column;gap:16px;">
+      <section class="card anim-2" style="padding:24px;display:flex;flex-direction:column;gap:16px;">
         <div>
           <h2 style="font-size:17px;font-weight:700;">Generate Private Invite Key</h2>
           <p style="font-size:12px;color:#a1a1aa;">Create single-use or multi-use VIP invite codes instantly</p>
@@ -1280,7 +1362,7 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
         </div>
       </section>
 
-      <section class="card" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
+      <section class="card anim-3" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
         <h2 style="font-size:17px;font-weight:700;">Registered Clients & Connected Instagram</h2>
         <div class="tbl-wrap">
           <table>
@@ -1290,7 +1372,7 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
         </div>
       </section>
 
-      <section class="card" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
+      <section class="card anim-4" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
           <div>
             <h2 style="font-size:16px;font-weight:700;">Live Website Controls</h2>
@@ -1414,7 +1496,8 @@ LEGAL_HTML = f"""<!DOCTYPE html>
 <html lang="en">
 <head><title>DropDM — Legal</title>{FAST_HEAD}</head>
 <body style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;">
-  <div class="card" style="max-width:640px;padding:32px;display:flex;flex-direction:column;gap:16px;">
+  <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
+  <div class="card anim-1" style="position:relative;z-index:1;max-width:640px;padding:32px;display:flex;flex-direction:column;gap:16px;">
     <a href="/" style="font-size:13px;color:#818cf8;">← Back to DropDM</a>
     <h1 style="font-size:26px;font-weight:800;">Privacy Policy & Terms of Service</h1>
     <p style="font-size:14px;color:#d4d4d8;">DropDM uses the official Meta Instagram Graph API solely to read comment events on connected Instagram Business/Creator accounts and send user-configured automated Direct Messages and public comment replies.</p>
