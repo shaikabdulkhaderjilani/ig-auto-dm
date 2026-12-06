@@ -21,9 +21,11 @@ PUBLIC_REPLIES = [
     "DM check cheyandi, akkada link undhi."
 ]
 
+
 @app.get("/")
 async def health_check():
     return {"status": "running", "service": "ig-comment-to-dm"}
+
 
 @app.get("/webhook")
 async def verify_webhook(request: Request):
@@ -32,10 +34,10 @@ async def verify_webhook(request: Request):
         return int(params.get("hub.challenge"))
     raise HTTPException(status_code=403, detail="Verification failed")
 
+
 @app.post("/webhook")
 async def handle_webhook(request: Request):
     data = await request.json()
-
     if data.get("object") == "instagram":
         for entry in data.get("entry", []):
             for change in entry.get("changes", []):
@@ -58,8 +60,9 @@ async def handle_webhook(request: Request):
 
     return {"status": "ok"}
 
+
 async def send_private_dm(comment_id: str):
-    url = f"https://graph.instagram.com/v21.0/{IG_USER_ID}/messages"
+    url = f"https://graph.facebook.com/v21.0/{IG_USER_ID}/messages"
     headers = {
         "Authorization": f"Bearer {PAGE_ACCESS_TOKEN}",
         "Content-Type": "application/json"
@@ -72,13 +75,16 @@ async def send_private_dm(comment_id: str):
         res = await client.post(url, json=payload, headers=headers)
         print("Private DM Status:", res.status_code, res.text)
 
+
 async def reply_to_comment(comment_id: str):
-    url = f"https://graph.instagram.com/v21.0/{comment_id}/replies"
+    url = f"https://graph.facebook.com/v21.0/{comment_id}/replies"
     headers = {
         "Authorization": f"Bearer {PAGE_ACCESS_TOKEN}",
         "Content-Type": "application/json"
     }
-    payload = {"message": random.choice(PUBLIC_REPLIES)}
+    payload = {
+        "message": random.choice(PUBLIC_REPLIES)
+    }
     async with httpx.AsyncClient() as client:
         res = await client.post(url, json=payload, headers=headers)
         print("Comment Reply Status:", res.status_code, res.text)
