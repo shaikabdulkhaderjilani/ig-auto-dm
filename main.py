@@ -401,7 +401,7 @@ LANDING_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PulseDM — Instagram Comment-to-DM Automation</title>
+  <title>DropDM — Instagram Comment-to-DM Automation</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; overflow-x: hidden; }
@@ -424,7 +424,7 @@ LANDING_HTML = """<!DOCTYPE html>
     <div class="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
       <a href="/" class="font-semibold tracking-tight text-base flex items-center gap-2">
         <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-indigo-500 to-pink-500"></span>
-        PulseDM
+        DropDM
       </a>
       <div class="hidden md:flex items-center gap-8 text-xs text-zinc-400">
         <a href="#features" class="hover:text-white transition">Features</a>
@@ -449,7 +449,7 @@ LANDING_HTML = """<!DOCTYPE html>
       Turn every comment.<br />Into an instant <span class="accent-grad">DM.</span>
     </h1>
     <p class="reveal text-zinc-400 text-base md:text-xl max-w-2xl mx-auto mt-6 font-normal leading-relaxed">
-      Lock custom links to individual Reels or Posts. When followers comment your keyword, PulseDM delivers the link and replies publicly in under a second.
+      Lock custom links to individual Reels or Posts. When followers comment your keyword, DropDM delivers the link and replies publicly in under a second.
     </p>
     <div class="reveal mt-9 flex flex-wrap items-center justify-center gap-4">
       <a href="/signup" class="bg-white text-black hover:bg-zinc-200 font-semibold text-sm px-7 py-3.5 rounded-full transition shadow-lg shadow-white/10">
@@ -468,7 +468,7 @@ LANDING_HTML = """<!DOCTYPE html>
         <span class="text-xs font-semibold uppercase tracking-widest text-indigo-400">Interactive Preview</span>
         <h2 class="text-3xl md:text-4xl font-bold tracking-tight">See it trigger in real time.</h2>
         <p class="text-sm text-zinc-400 leading-relaxed">
-          Click any keyword below to simulate a follower commenting on your Reel. Watch how PulseDM instantly sends the private DM and posts a public reply.
+          Click any keyword below to simulate a follower commenting on your Reel. Watch how DropDM instantly sends the private DM and posts a public reply.
         </p>
         <div class="flex flex-wrap gap-2.5 pt-2">
           <button onclick="triggerSim('LINK')" class="bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold px-4 py-2.5 rounded-full transition">Comment "LINK"</button>
@@ -566,7 +566,7 @@ LANDING_HTML = """<!DOCTYPE html>
   <!-- Footer -->
   <footer class="border-t border-white/10 py-10 px-6 text-xs text-zinc-500">
     <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
-      <span>© 2026 PulseDM • Built with Official Meta Graph API</span>
+      <span>© 2026 DropDM • Built with Official Meta Graph API</span>
       <div class="flex gap-6">
         <a href="/privacy" class="hover:text-zinc-300">Privacy Policy</a>
         <a href="/terms" class="hover:text-zinc-300">Terms of Service</a>
@@ -605,7 +605,7 @@ AUTH_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PulseDM — Account</title>
+  <title>DropDM — Account</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
@@ -614,7 +614,7 @@ AUTH_HTML = """<!DOCTYPE html>
 </head>
 <body class="min-h-screen flex items-center justify-center p-4">
   <div class="glass rounded-3xl p-8 w-full max-w-sm shadow-2xl">
-    <a href="/" class="text-xs text-zinc-400 hover:text-white">← Back to PulseDM</a>
+    <a href="/" class="text-xs text-zinc-400 hover:text-white">← Back to DropDM</a>
     <h1 id="authTitle" class="text-2xl font-bold mt-4">Welcome back</h1>
     <p id="authSub" class="text-xs text-zinc-400 mt-1 mb-6">Sign in to manage your Instagram automations</p>
 
@@ -657,7 +657,7 @@ AUTH_HTML = """<!DOCTYPE html>
       const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       const data = await res.json();
       if (!res.ok) { err.innerText = data.detail || "Auth failed"; err.classList.remove("hidden"); return; }
-      localStorage.setItem("pulsedm_token", data.token);
+      localStorage.setItem("DropDM_token", data.token);
       window.location.href = "/dashboard";
     }
   </script>
@@ -669,7 +669,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PulseDM Studio</title>
+  <title>DropDM Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
@@ -682,7 +682,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="flex items-center gap-3">
         <a href="/" class="font-semibold text-sm flex items-center gap-2">
           <span class="w-2.5 h-2.5 rounded-full bg-gradient-to-tr from-indigo-500 to-pink-500"></span>
-          PulseDM Studio
+          DropDM Studio
         </a>
         <span id="igBadge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">Loading...</span>
       </div>
@@ -754,7 +754,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   </main>
 
   <script>
-    const token = localStorage.getItem("pulsedm_token");
+    const token = localStorage.getItem("DropDM_token");
     if (!token) window.location.href = "/login";
     let igMediaMap = {};
 
@@ -766,7 +766,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       return res.json();
     }
 
-    function logout() { localStorage.removeItem("pulsedm_token"); window.location.href = "/login"; }
+    function logout() { localStorage.removeItem("DropDM_token"); window.location.href = "/login"; }
 
     async function connectIG() {
       const res = await api("/api/ig/connect-url");
@@ -869,11 +869,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
 LEGAL_HTML = """<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>PulseDM — Legal</title><script src="https://cdn.tailwindcss.com"></script></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>DropDM — Legal</title><script src="https://cdn.tailwindcss.com"></script></head>
 <body class="bg-black text-zinc-300 max-w-3xl mx-auto p-8 font-sans space-y-6">
-  <a href="/" class="text-xs text-indigo-400">← Back to PulseDM</a>
+  <a href="/" class="text-xs text-indigo-400">← Back to DropDM</a>
   <h1 class="text-3xl font-bold text-white">Privacy Policy & Terms of Service</h1>
-  <p class="text-sm leading-relaxed">PulseDM uses the official Meta Instagram Graph API solely to read comment events on connected Instagram Business/Creator accounts and send user-configured automated Direct Messages and comment replies.</p>
+  <p class="text-sm leading-relaxed">DropDM uses the official Meta Instagram Graph API solely to read comment events on connected Instagram Business/Creator accounts and send user-configured automated Direct Messages and comment replies.</p>
   <p class="text-sm leading-relaxed">We do not sell, rent, or share Instagram user data or access tokens with third parties. Users may disconnect their Instagram account or delete all stored rules and logs at any time from their dashboard.</p>
 </body>
 </html>"""
