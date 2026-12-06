@@ -20,6 +20,8 @@ META_APP_ID = os.getenv("META_APP_ID", "4382656598691411")
 META_APP_SECRET = os.getenv("META_APP_SECRET", "")
 META_CONFIG_ID = os.getenv("META_CONFIG_ID", "1502036728504522")
 APP_BASE_URL = os.getenv("APP_BASE_URL", "https://ig-auto-dm-alwy.onrender.com").rstrip("/")
+RAHIL_INVITE_CODE = os.getenv("RAHIL_INVITE_CODE", "RAHILVIP").strip().upper()
+MASTER_INVITE_CODE = os.getenv("MASTER_INVITE_CODE", "DRAGONMASTER2026").strip().upper()
 
 client = MongoClient(MONGO_URI) if MONGO_URI else None
 db = client["ig_auto_dm"] if client is not None else None
@@ -28,10 +30,28 @@ rules_col = db["rules"] if db is not None else None
 settings_col = db["settings"] if db is not None else None
 logs_col = db["logs"] if db is not None else None
 sent_col = db["sent_history"] if db is not None else None
+invites_col = db["invites"] if db is not None else None
 
 
 def hash_pwd(pwd: str) -> str:
-    return hashlib.sha256(f"pulseflow_salt_{pwd}".encode()).hexdigest()
+    return hashlib.sha256(f"dropdm_salt_{pwd}".encode()).hexdigest()
+
+
+def init_invites():
+    if invites_col is None:
+        return
+    if not invites_col.find_one({"code": RAHIL_INVITE_CODE}):
+        invites_col.insert_one({
+            "code": RAHIL_INVITE_CODE,
+            "tier": "VIP Unlimited",
+            "max_uses": 1,
+            "used_count": 0
+        })
+
+
+@app.on_event("startup")
+async def startup_event():
+    init_invites()
 
 
 def get_current_user(request: Request):
@@ -46,9 +66,9 @@ def get_current_user(request: Request):
 
 
 def get_user_ig_creds(user: dict):
-    ig_id = user.get("ig_user_id") or DEFAULT_IG_USER_ID
-    token = user.get("ig_access_token") or DEFAULT_PAGE_TOKEN
-    ig_username = user.get("ig_username") or ("dragoncj_official" if ig_id == DEFAULT_IG_USER_ID else "Not Connected")
+    ig_id = user.get("ig_user_id") or ""
+    token = user.get("ig_access_token") or ""
+    ig_username = user.get("ig_username") or "Not Connected"
     return ig_id, token, ig_username
 
 
@@ -65,27 +85,38 @@ async def signup(request: Request):
     name = (body.get("name") or "").strip()
     email = (body.get("email") or "").strip().lower()
     password = body.get("password") or ""
+    invite_code = (body.get("invite_code") or "").strip().upper()
+
     if not name or not email or len(password) < 4:
         raise HTTPException(status_code=400, detail="Name, email & 4+ char password required")
     if users_col.find_one({"email": email}):
         raise HTTPException(status_code=400, detail="Email already registered")
 
+    tier = "VIP Unlimited"
+    is_master = (invite_code == MASTER_INVITE_CODE)
+    if not is_master:
+        inv = invites_col.find_one({"code": invite_code}) if invites_col is not None else None
+        if not inv or inv.get("used_count", 0) >= inv.get("max_uses", 1):
+            raise HTTPException(status_code=403, detail="Invalid or already-used Invite Code. Contact admin for access.")
+        tier = inv.get("tier", "VIP Unlimited")
+        invites_col.update_one({"_id": inv["_id"]}, {"$inc": {"used_count": 1}})
+
     token = secrets.token_hex(24)
-    is_first = users_col.count_documents({}) == 0
+    is_first_master = is_master and (users_col.count_documents({"ig_user_id": DEFAULT_IG_USER_ID}) == 0)
     doc = {
         "name": name,
         "email": email,
         "password_hash": hash_pwd(password),
         "session_token": token,
-        "ig_user_id": DEFAULT_IG_USER_ID if is_first else "",
-        "ig_username": "dragoncj_official" if is_first else "",
-        "ig_access_token": DEFAULT_PAGE_TOKEN if is_first else "",
-        "plan": "Pro" if is_first else "Free",
+        "tier": tier,
+        "ig_user_id": DEFAULT_IG_USER_ID if is_first_master else "",
+        "ig_username": "dragoncj_official" if is_first_master else "",
+        "ig_access_token": DEFAULT_PAGE_TOKEN if is_first_master else "",
         "created_at": datetime.now(timezone.utc).isoformat()
     }
     res = users_col.insert_one(doc)
     uid = str(res.inserted_id)
-    if is_first:
+    if is_first_master:
         rules_col.update_many({"user_id": {"$exists": False}}, {"$set": {"user_id": uid}})
     settings_col.update_one(
         {"_id": uid},
@@ -293,7 +324,7 @@ async def get_ig_media(request: Request):
     if not ig_id or not token:
         return {"media": []}
     url = f"https://graph.facebook.com/v21.0/{ig_id}/media"
-    params = {"fields": "id,caption,media_type,media_product_type,thumbnail_url,media_url", "limit": 25, "access_token": token}
+    params = {"fields": "id,caption,media_type,media_product_type,thumbnail_url,media_url", "limit": 50, "access_token": token}
     async with httpx.AsyncClient() as http:
         res = await http.get(url, params=params)
         if res.status_code != 200:
@@ -337,10 +368,10 @@ async def get_state(request: Request):
         "media_label": l.get("media_label", "All Posts & Reels"),
         "dm_status": l.get("dm_status", 0),
         "created_at": l.get("created_at", "")
-    } for l in logs_col.find({"$or": [{"user_id": uid}, {"user_id": {"$exists": False}}]}).sort("_id", DESCENDING).limit(25)]
+    } for l in logs_col.find({"user_id": uid}).sort("_id", DESCENDING).limit(25)]
 
     return {
-        "user": {"name": user.get("name"), "email": user.get("email"), "ig_username": ig_username, "ig_connected": bool(ig_id), "plan": user.get("plan", "Free")},
+        "user": {"name": user.get("name"), "email": user.get("email"), "ig_username": ig_username, "ig_connected": bool(ig_id), "tier": user.get("tier", "VIP Unlimited")},
         "rules": rules,
         "settings": {"enable_public_reply": cfg.get("enable_public_reply", True), "public_replies": cfg.get("public_replies", [])},
         "logs": logs
@@ -401,7 +432,7 @@ LANDING_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DropDM — Instagram Comment-to-DM Automation</title>
+  <title>DropDM — Private Instagram Automation Engine</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif; overflow-x: hidden; }
@@ -427,13 +458,13 @@ LANDING_HTML = """<!DOCTYPE html>
         DropDM
       </a>
       <div class="hidden md:flex items-center gap-8 text-xs text-zinc-400">
-        <a href="#features" class="hover:text-white transition">Features</a>
         <a href="#demo" class="hover:text-white transition">Live Simulator</a>
-        <a href="#pricing" class="hover:text-white transition">Pricing</a>
+        <a href="#features" class="hover:text-white transition">Capabilities</a>
+        <a href="#workflow" class="hover:text-white transition">Workflow</a>
       </div>
       <div class="flex items-center gap-3">
-        <a href="/login" class="text-xs text-zinc-300 hover:text-white px-3 py-1.5 transition">Sign In</a>
-        <a href="/signup" class="bg-white text-black hover:bg-zinc-200 text-xs font-semibold px-4 py-1.5 rounded-full transition">Get Started</a>
+        <a href="/login" class="text-xs text-zinc-300 hover:text-white px-3 py-1.5 transition">Client Login</a>
+        <a href="/signup" class="bg-white text-black hover:bg-zinc-200 text-xs font-semibold px-4 py-1.5 rounded-full transition">Activate Invite</a>
       </div>
     </div>
   </nav>
@@ -442,18 +473,18 @@ LANDING_HTML = """<!DOCTYPE html>
   <section class="relative pt-36 pb-24 px-6 text-center max-w-5xl mx-auto">
     <div class="absolute top-24 left-1/2 -translate-x-1/2 w-[540px] h-[260px] bg-indigo-600/20 blur-[130px] rounded-full pointer-events-none"></div>
     <div class="reveal inline-flex items-center gap-2 px-3.5 py-1 rounded-full glass text-[11px] text-zinc-300 mb-7">
-      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-      Official Meta Graph API • Built for Creators & Brands
+      <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping"></span>
+      Private Invite-Only Engine • Official Meta Graph API
     </div>
     <h1 class="reveal text-5xl md:text-7xl font-bold tracking-tight leading-[1.05] hero-grad">
       Turn every comment.<br />Into an instant <span class="accent-grad">DM.</span>
     </h1>
     <p class="reveal text-zinc-400 text-base md:text-xl max-w-2xl mx-auto mt-6 font-normal leading-relaxed">
-      Lock custom links to individual Reels or Posts. When followers comment your keyword, DropDM delivers the link and replies publicly in under a second.
+      Lock custom links to unlimited individual Reels and Posts. When followers comment your keyword, DropDM delivers the link and replies publicly in under a second.
     </p>
     <div class="reveal mt-9 flex flex-wrap items-center justify-center gap-4">
       <a href="/signup" class="bg-white text-black hover:bg-zinc-200 font-semibold text-sm px-7 py-3.5 rounded-full transition shadow-lg shadow-white/10">
-        Start Free — No Card Needed
+        Enter Invite Code →
       </a>
       <a href="#demo" class="glass hover:bg-white/10 text-sm font-medium px-7 py-3.5 rounded-full transition">
         Try Interactive Demo ↓
@@ -486,7 +517,7 @@ LANDING_HTML = """<!DOCTYPE html>
             <span class="text-xs font-semibold">@your_brand</span>
             <span class="text-[10px] text-zinc-500 ml-auto">Reel</span>
           </div>
-          <p class="text-xs text-zinc-300">Comment <span class="text-indigo-400 font-semibold">"LINK"</span> below and I’ll DM you the direct product link!</p>
+          <p class="text-xs text-zinc-300">Comment <span class="text-indigo-400 font-semibold">"LINK"</span> below and I’ll DM you the direct details!</p>
         </div>
         <div id="simFeed" class="space-y-2.5 min-h-[190px] flex flex-col justify-end text-xs">
           <div class="text-center text-[11px] text-zinc-500 py-8">Tap a keyword button to test →</div>
@@ -498,79 +529,68 @@ LANDING_HTML = """<!DOCTYPE html>
   <!-- Bento Grid Features -->
   <section id="features" class="py-20 px-6 max-w-6xl mx-auto">
     <div class="reveal text-center mb-14">
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight">Engineered for speed.</h2>
-      <p class="text-zinc-400 text-sm md:text-base mt-3">Zero bloat. Everything a creator needs to convert engagement into clicks.</p>
+      <h2 class="text-3xl md:text-5xl font-bold tracking-tight">Engineered for scale.</h2>
+      <p class="text-zinc-400 text-sm md:text-base mt-3">Unlimited Posts & Reels. Built for high-converting creator & brand funnels.</p>
     </div>
     <div class="grid md:grid-cols-3 gap-5">
       <div class="reveal bento-card glass rounded-3xl p-7 md:col-span-2">
-        <span class="text-xs text-indigo-400 font-semibold">Reel-Locked Triggers</span>
-        <h3 class="text-xl font-bold mt-2">Different link for every single Reel.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Select any post or Reel directly from your Instagram feed picker and bind custom keywords and DM links without cross-triggering older posts.</p>
+        <span class="text-xs text-indigo-400 font-semibold">Unlimited Reel-Locked Triggers</span>
+        <h3 class="text-xl font-bold mt-2">Unique automation for every single Reel & Post.</h3>
+        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Select any post or Reel directly from your live Instagram feed picker and bind custom keywords and DM links with zero cross-triggering.</p>
       </div>
       <div class="reveal bento-card glass rounded-3xl p-7">
         <span class="text-xs text-pink-400 font-semibold">Sub-Second Webhook</span>
         <h3 class="text-xl font-bold mt-2">Instant delivery.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Powered by async FastAPI webhooks—your follower gets the DM while still looking at your Reel.</p>
+        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Powered by async FastAPI webhooks—your prospect gets the DM while still watching your Reel.</p>
       </div>
       <div class="reveal bento-card glass rounded-3xl p-7">
         <span class="text-xs text-amber-400 font-semibold">Smart Deduplication</span>
         <h3 class="text-xl font-bold mt-2">Zero spam loops.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Automatically prevents sending duplicate DMs if a user comments multiple times on the same Reel.</p>
+        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Automatically prevents duplicate DMs if a user comments multiple times on the same post.</p>
       </div>
       <div class="reveal bento-card glass rounded-3xl p-7 md:col-span-2">
         <span class="text-xs text-emerald-400 font-semibold">Algorithm Boost</span>
         <h3 class="text-xl font-bold mt-2">Rotating public comment replies.</h3>
-        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Automatically replies publicly under the comment with natural variations—doubling your comment count and pushing your Reel to Explore.</p>
+        <p class="text-xs text-zinc-400 mt-2 leading-relaxed">Automatically replies publicly under each comment with natural variations—doubling engagement signals and pushing Reels higher.</p>
       </div>
     </div>
   </section>
 
-  <!-- Pricing -->
-  <section id="pricing" class="py-20 px-6 max-w-4xl mx-auto">
-    <div class="reveal text-center mb-12">
-      <h2 class="text-3xl md:text-5xl font-bold tracking-tight">Simple pricing.</h2>
-      <p class="text-zinc-400 text-sm mt-3">Start free forever. Upgrade when your Reels go viral.</p>
-    </div>
-    <div class="grid md:grid-cols-2 gap-6">
-      <div class="reveal bento-card glass rounded-3xl p-8 flex flex-col justify-between">
-        <div>
-          <h3 class="text-lg font-semibold">Starter</h3>
-          <div class="text-4xl font-bold mt-3">₹0 <span class="text-xs font-normal text-zinc-400">/ forever</span></div>
-          <ul class="mt-6 space-y-3 text-xs text-zinc-300">
-            <li>✓ 1 Instagram Business / Creator Account</li>
-            <li>✓ Up to 100 Auto-DMs / month</li>
-            <li>✓ Post & Reel specific keyword triggers</li>
-          </ul>
+  <!-- Workflow Section -->
+  <section id="workflow" class="py-16 px-6 max-w-5xl mx-auto">
+    <div class="reveal glass rounded-[2.5rem] p-8 md:p-12 text-center space-y-8">
+      <h2 class="text-3xl md:text-4xl font-bold tracking-tight">Live in 60 seconds.</h2>
+      <div class="grid md:grid-cols-3 gap-6 text-left">
+        <div class="bg-black/40 border border-white/5 rounded-2xl p-6">
+          <div class="text-xs font-bold text-indigo-400 mb-2">STEP 01</div>
+          <h3 class="font-semibold text-base">Connect Instagram</h3>
+          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">One-click official Meta login connects your Business or Creator page securely.</p>
         </div>
-        <a href="/signup" class="mt-8 block text-center glass hover:bg-white/10 py-3 rounded-full text-xs font-semibold transition">Create Free Account</a>
+        <div class="bg-black/40 border border-white/5 rounded-2xl p-6">
+          <div class="text-xs font-bold text-pink-400 mb-2">STEP 02</div>
+          <h3 class="font-semibold text-base">Lock Posts & Reels</h3>
+          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Pick unlimited Reels or Posts and configure dedicated keywords & DM responses.</p>
+        </div>
+        <div class="bg-black/40 border border-white/5 rounded-2xl p-6">
+          <div class="text-xs font-bold text-emerald-400 mb-2">STEP 03</div>
+          <h3 class="font-semibold text-base">24/7 Lead Capture</h3>
+          <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">Every comment converts into a private DM conversation automatically around the clock.</p>
+        </div>
       </div>
-      <div class="reveal bento-card rounded-3xl p-8 bg-gradient-to-b from-indigo-950/60 to-zinc-900/90 border border-indigo-500/40 flex flex-col justify-between">
-        <div>
-          <div class="flex items-center justify-between">
-            <h3 class="text-lg font-semibold">Creator Pro</h3>
-            <span class="text-[10px] bg-indigo-500 text-white px-2.5 py-0.5 rounded-full font-semibold">POPULAR</span>
-          </div>
-          <div class="text-4xl font-bold mt-3">₹299 <span class="text-xs font-normal text-zinc-400">/ month</span></div>
-          <ul class="mt-6 space-y-3 text-xs text-zinc-200">
-            <li>✓ Unlimited Auto-DMs & Comments</li>
-            <li>✓ Unlimited Reel-locked automations</li>
-            <li>✓ Custom rotating public reply variations</li>
-            <li>✓ Real-time delivery & conversion logs</li>
-          </ul>
-        </div>
-        <a href="/signup" class="mt-8 block text-center bg-white text-black hover:bg-zinc-200 py-3 rounded-full text-xs font-semibold transition">Start 14-Day Free Trial</a>
+      <div class="pt-2">
+        <a href="/login" class="inline-block bg-white text-black hover:bg-zinc-200 font-semibold text-sm px-8 py-3.5 rounded-full transition">Open Client Studio →</a>
       </div>
     </div>
   </section>
 
   <!-- Footer -->
-  <footer class="border-t border-white/10 py-10 px-6 text-xs text-zinc-500">
+  <footer class="border-t border-white/10 py-10 px-6 text-xs text-zinc-500 mt-12">
     <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-4">
-      <span>© 2026 DropDM • Built with Official Meta Graph API</span>
+      <span>© 2026 DropDM • Private Automation Infrastructure</span>
       <div class="flex gap-6">
         <a href="/privacy" class="hover:text-zinc-300">Privacy Policy</a>
         <a href="/terms" class="hover:text-zinc-300">Terms of Service</a>
-        <a href="/login" class="hover:text-zinc-300">Creator Login</a>
+        <a href="/login" class="hover:text-zinc-300">Client Login</a>
       </div>
     </div>
   </footer>
@@ -582,13 +602,13 @@ LANDING_HTML = """<!DOCTYPE html>
     document.querySelectorAll(".reveal").forEach(el => obs.observe(el));
 
     const repliesMap = {
-      LINK: "Hey! Here is your direct link: https://yourstore.in/drop 🔥",
-      PRICE: "It's ₹999 with free shipping! Grab it here: https://yourstore.in/offer",
-      DROP: "Early access unlocked! Shop the new drop: https://yourstore.in/vip"
+      LINK: "Hey! Here is your direct link & brochure: https://yourbrand.com/details 🔥",
+      PRICE: "Just sent full pricing & availability details to your inbox!",
+      DROP: "VIP access unlocked! Check the exclusive link here: https://yourbrand.com/vip"
     };
     function triggerSim(kw) {
       const feed = document.getElementById("simFeed");
-      feed.innerHTML = `<div class="msg-pop bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 self-start"><span class="text-zinc-400">@follower:</span> <b>${kw}</b></div>`;
+      feed.innerHTML = `<div class="msg-pop bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 self-start"><span class="text-zinc-400">@prospect:</span> <b>${kw}</b></div>`;
       setTimeout(() => {
         feed.innerHTML += `<div class="msg-pop bg-zinc-800/80 rounded-xl px-3 py-1.5 self-start text-[11px] text-zinc-300">↳ <b>@your_brand:</b> Sent you a DM! Check message requests ✨</div>`;
       }, 350);
@@ -605,7 +625,7 @@ AUTH_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DropDM — Account</title>
+  <title>DropDM — Client Access</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
@@ -615,32 +635,34 @@ AUTH_HTML = """<!DOCTYPE html>
 <body class="min-h-screen flex items-center justify-center p-4">
   <div class="glass rounded-3xl p-8 w-full max-w-sm shadow-2xl">
     <a href="/" class="text-xs text-zinc-400 hover:text-white">← Back to DropDM</a>
-    <h1 id="authTitle" class="text-2xl font-bold mt-4">Welcome back</h1>
-    <p id="authSub" class="text-xs text-zinc-400 mt-1 mb-6">Sign in to manage your Instagram automations</p>
+    <h1 id="authTitle" class="text-2xl font-bold mt-4">Client Sign In</h1>
+    <p id="authSub" class="text-xs text-zinc-400 mt-1 mb-6">Access your private Instagram automation studio</p>
 
     <div class="space-y-3">
+      <input id="inviteInput" type="text" placeholder="Private Invite Code (e.g. RAHILVIP)" class="hidden w-full bg-black/60 border border-amber-500/40 rounded-xl px-4 py-3 text-sm uppercase tracking-wider focus:outline-none focus:border-amber-400" />
       <input id="nameInput" type="text" placeholder="Your Name / Brand" class="hidden w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
       <input id="emailInput" type="email" placeholder="Email address" class="w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
       <input id="pwdInput" type="password" placeholder="Password" class="w-full bg-black/60 border border-zinc-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-indigo-500" />
-      <button onclick="submitAuth()" id="submitBtn" class="w-full bg-white text-black hover:bg-zinc-200 font-semibold py-3 rounded-full text-sm transition mt-2">Continue</button>
+      <button onclick="submitAuth()" id="submitBtn" class="w-full bg-white text-black hover:bg-zinc-200 font-semibold py-3 rounded-full text-sm transition mt-2">Sign In</button>
     </div>
 
     <p id="errMsg" class="text-red-400 text-xs mt-3 hidden"></p>
     <p class="text-xs text-zinc-400 mt-6 text-center">
-      <span id="switchText">Don't have an account?</span>
-      <button onclick="toggleMode()" id="switchBtn" class="text-white font-semibold ml-1 underline">Sign Up</button>
+      <span id="switchText">Have a private invite code?</span>
+      <button onclick="toggleMode()" id="switchBtn" class="text-white font-semibold ml-1 underline">Activate Account</button>
     </p>
   </div>
 
   <script>
     let isSignup = window.location.pathname === "/signup";
     function renderMode() {
-      document.getElementById("authTitle").innerText = isSignup ? "Create your account" : "Welcome back";
-      document.getElementById("authSub").innerText = isSignup ? "Automate your Instagram DMs in 60 seconds" : "Sign in to manage your Instagram automations";
+      document.getElementById("authTitle").innerText = isSignup ? "Activate VIP Access" : "Client Sign In";
+      document.getElementById("authSub").innerText = isSignup ? "Enter your single-use invite code to unlock unlimited Reels & Posts" : "Access your private Instagram automation studio";
+      document.getElementById("inviteInput").classList.toggle("hidden", !isSignup);
       document.getElementById("nameInput").classList.toggle("hidden", !isSignup);
-      document.getElementById("submitBtn").innerText = isSignup ? "Create Account" : "Sign In";
-      document.getElementById("switchText").innerText = isSignup ? "Already have an account?" : "Don't have an account?";
-      document.getElementById("switchBtn").innerText = isSignup ? "Sign In" : "Sign Up";
+      document.getElementById("submitBtn").innerText = isSignup ? "Activate & Enter Studio" : "Sign In";
+      document.getElementById("switchText").innerText = isSignup ? "Already activated?" : "Have a private invite code?";
+      document.getElementById("switchBtn").innerText = isSignup ? "Sign In" : "Activate Account";
     }
     function toggleMode() { isSignup = !isSignup; renderMode(); }
     renderMode();
@@ -650,6 +672,7 @@ AUTH_HTML = """<!DOCTYPE html>
       err.classList.add("hidden");
       const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
       const payload = {
+        invite_code: document.getElementById("inviteInput").value,
         name: document.getElementById("nameInput").value,
         email: document.getElementById("emailInput").value,
         password: document.getElementById("pwdInput").value
@@ -669,7 +692,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DropDM Studio</title>
+  <title>DropDM VIP Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: #000; color: #f5f5f7; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
@@ -685,6 +708,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           DropDM Studio
         </a>
         <span id="igBadge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-zinc-800 text-zinc-300">Loading...</span>
+        <span class="hidden sm:inline-block text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold">VIP UNLIMITED</span>
       </div>
       <div class="flex items-center gap-3">
         <button onclick="connectIG()" id="connectBtn" class="bg-gradient-to-r from-indigo-600 to-pink-600 hover:opacity-90 text-xs font-semibold px-4 py-1.5 rounded-full">Connect Instagram</button>
@@ -696,7 +720,10 @@ DASHBOARD_HTML = """<!DOCTYPE html>
   <main class="max-w-5xl mx-auto p-6 space-y-8">
     <!-- Rule Builder -->
     <section class="glass rounded-3xl p-6 space-y-4">
-      <h2 id="formTitle" class="text-base font-semibold">New Post / Reel Automation</h2>
+      <div class="flex items-center justify-between">
+        <h2 id="formTitle" class="text-base font-semibold">New Post / Reel Automation</h2>
+        <span class="text-[11px] text-zinc-400">Unlimited Posts & Reels Enabled</span>
+      </div>
       <input type="hidden" id="editRuleId" />
       <div class="grid md:grid-cols-2 gap-4">
         <div>
@@ -722,7 +749,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 
     <!-- Active Rules -->
     <section class="space-y-3">
-      <h2 class="text-base font-semibold">Your Automations</h2>
+      <h2 class="text-base font-semibold">Your Active Automations</h2>
       <div id="rulesList" class="grid md:grid-cols-2 gap-4"></div>
     </section>
 
@@ -731,7 +758,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
       <div class="flex items-center justify-between">
         <div>
           <h2 class="text-base font-semibold">Public Comment Auto-Replies</h2>
-          <p class="text-xs text-zinc-400">Replies publicly after sending the DM</p>
+          <p class="text-xs text-zinc-400">Replies publicly with rotating variations after sending the DM</p>
         </div>
         <input id="publicReplyToggle" type="checkbox" class="w-5 h-5 accent-indigo-500" />
       </div>
@@ -788,15 +815,15 @@ DASHBOARD_HTML = """<!DOCTYPE html>
     async function loadState() {
       const data = await api("/api/state");
       const badge = document.getElementById("igBadge");
-      badge.textContent = data.user.ig_connected ? `@${data.user.ig_username} • ${data.user.plan}` : "IG Not Connected";
+      badge.textContent = data.user.ig_connected ? `@${data.user.ig_username}` : "IG Not Connected";
       if (data.user.ig_connected) document.getElementById("connectBtn").textContent = "Reconnect IG";
 
-      document.getElementById("rulesList").innerHTML = data.rules.map(r => `
+      document.getElementById("rulesList").innerHTML = data.rules.length ? data.rules.map(r => `
         <div class="glass rounded-2xl p-5 flex flex-col justify-between gap-3">
           <div>
             <div class="flex justify-between items-center mb-2">
               <span class="bg-indigo-500/20 text-indigo-300 px-3 py-0.5 rounded-full text-xs font-semibold">#${r.keyword}</span>
-              <span class="text-xs text-zinc-400">${r.hits} DMs</span>
+              <span class="text-xs text-zinc-400">${r.hits} DMs sent</span>
             </div>
             <div class="text-[11px] text-amber-300 mb-2">${r.media_id === 'ALL' ? 'All Posts & Reels' : 'Locked: ' + r.media_label}</div>
             <p class="text-sm text-zinc-200 whitespace-pre-wrap">${r.dm_message}</p>
@@ -809,11 +836,11 @@ DASHBOARD_HTML = """<!DOCTYPE html>
             </div>
           </div>
         </div>
-      `).join("");
+      `).join("") : `<div class="text-xs text-zinc-500 col-span-2 py-4">No automations yet — create your first Post or Reel trigger above!</div>`;
 
       document.getElementById("publicReplyToggle").checked = data.settings.enable_public_reply;
       document.getElementById("repliesTextarea").value = (data.settings.public_replies || []).join("\\n");
-      document.getElementById("logsTable").innerHTML = data.logs.map(l => `
+      document.getElementById("logsTable").innerHTML = data.logs.length ? data.logs.map(l => `
         <tr>
           <td class="py-3 font-medium">@${l.username}</td>
           <td class="py-3 text-zinc-300">${l.comment_text}</td>
@@ -821,7 +848,7 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <td class="py-3">${l.dm_status === 200 ? '<span class="text-emerald-400">200 Sent</span>' : l.dm_status}</td>
           <td class="py-3 text-zinc-500">${l.created_at}</td>
         </tr>
-      `).join("");
+      `).join("") : `<tr><td colspan="5" class="py-6 text-center text-zinc-500">No DMs logged yet</td></tr>`;
     }
 
     async function saveRule() {
