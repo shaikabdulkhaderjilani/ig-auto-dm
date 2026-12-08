@@ -306,29 +306,82 @@ async def ig_connect_url(request: Request):
 
 
 @app.get("/auth/callback")
-async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
+async def ig_oauth_callback(
+    code: str = "",
+    state: str = "",
+    error: str = "",
+    error_reason: str = "",
+    error_description: str = "",
+):
     if error or not code or not state or not META_APP_SECRET:
-        return RedirectResponse(f"/login?ig_error={error or 'oauth_failed'}")
+        reason = error_description or error_reason or error or ("missing_app_secret" if not META_APP_SECRET else "oauth_failed")
+        return RedirectResponse(f"/login?ig_error={quote_plus(str(reason)[:150])}")
 
     redirect_uri = f"{APP_BASE_URL}/auth/callback"
+    short_token = ""
+    err_detail = ""
+
     async with httpx.AsyncClient(timeout=20.0) as http:
         t_res = await http.get(
             "https://graph.facebook.com/v21.0/oauth/access_token",
-            params={"client_id": META_APP_ID, "client_secret": META_APP_SECRET, "redirect_uri": redirect_uri, "code": code}
+            params={
+                "client_id": META_APP_ID,
+                "client_secret": META_APP_SECRET,
+                "redirect_uri": redirect_uri,
+                "code": code,
+            },
         )
-        short_token = t_res.json().get("access_token")
+        try:
+            t_data = t_res.json()
+        except Exception:
+            t_data = {}
+        short_token = t_data.get("access_token") or ""
+        if not short_token and isinstance(t_data.get("error"), dict):
+            err_detail = t_data["error"].get("message") or t_data["error"].get("type") or ""
+
         if not short_token:
-            return RedirectResponse("/login?ig_error=token_exchange_failed")
+            ig_t_res = await http.post(
+                "https://api.instagram.com/oauth/access_token",
+                data={
+                    "client_id": META_APP_ID,
+                    "client_secret": META_APP_SECRET,
+                    "grant_type": "authorization_code",
+                    "redirect_uri": redirect_uri,
+                    "code": code,
+                },
+            )
+            try:
+                ig_t_data = ig_t_res.json()
+            except Exception:
+                ig_t_data = {}
+            short_token = ig_t_data.get("access_token") or ""
+            if not short_token:
+                if isinstance(ig_t_data.get("error_message"), str) and ig_t_data.get("error_message"):
+                    err_detail = ig_t_data["error_message"]
+                elif isinstance(ig_t_data.get("error"), dict):
+                    err_detail = ig_t_data["error"].get("message") or err_detail
+
+        if not short_token:
+            msg = err_detail or "token_exchange_failed"
+            return RedirectResponse(f"/login?ig_error={quote_plus(str(msg)[:160])}")
 
         ll_res = await http.get(
             "https://graph.facebook.com/v21.0/oauth/access_token",
-            params={"grant_type": "fb_exchange_token", "client_id": META_APP_ID, "client_secret": META_APP_SECRET, "fb_exchange_token": short_token}
+            params={
+                "grant_type": "fb_exchange_token",
+                "client_id": META_APP_ID,
+                "client_secret": META_APP_SECRET,
+                "fb_exchange_token": short_token,
+            },
         )
         long_token = ll_res.json().get("access_token", short_token)
 
         pages_res = await http.get(
             "https://graph.facebook.com/v21.0/me/accounts",
-            params={"fields": "id,name,access_token,instagram_business_account{id,username}", "access_token": long_token}
+            params={
+                "fields": "id,name,access_token,instagram_business_account{id,username}",
+                "access_token": long_token,
+            },
         )
         pages = pages_res.json().get("data", [])
         ig_id, ig_user, page_tok, fb_page_id = "", "", long_token, ""
@@ -341,14 +394,14 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
                 page_tok = p.get("access_token", long_token)
                 await http.post(
                     f"https://graph.facebook.com/v21.0/{ig_id}/subscribed_apps",
-                    params={"subscribed_fields": "comments,messages", "access_token": page_tok}
+                    params={"subscribed_fields": "comments,messages", "access_token": page_tok},
                 )
                 break
 
         if not ig_id:
             ig_me = await http.get(
                 "https://graph.instagram.com/v21.0/me",
-                params={"fields": "user_id,username,name", "access_token": long_token}
+                params={"fields": "user_id,username,name", "access_token": long_token},
             )
             ig_me_data = ig_me.json()
             if ig_me_data.get("user_id"):
@@ -356,7 +409,7 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
                 ig_user = ig_me_data.get("username", "instagram_creator")
                 await http.post(
                     f"https://graph.instagram.com/v21.0/{ig_id}/subscribed_apps",
-                    params={"subscribed_fields": "comments,messages", "access_token": long_token}
+                    params={"subscribed_fields": "comments,messages", "access_token": long_token},
                 )
                 provider_detected = "instagram"
             else:
