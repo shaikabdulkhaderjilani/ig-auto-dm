@@ -70,11 +70,14 @@ def match_rule_keyword(rule: dict, comment_lower: str) -> str | None:
     for kw in kw_list:
         if kw == "*":
             return "*"
-        # Word-boundary safe match: matches "link", "LINK", "#link", "link!", "send link please"
-        # while preventing false triggers like "hi" matching inside "shirt"
-        pattern = r"(?:^|\W)" + re.escape(kw) + r"(?:$|\W)"
-        if re.search(pattern, comment_lower):
-            return kw
+        # Emojis / symbols match anywhere; words use word-boundary safe matching
+        if not re.search(r"\w", kw):
+            if kw in comment_lower:
+                return kw
+        else:
+            pattern = r"(?:^|\W)" + re.escape(kw) + r"(?:$|\W)"
+            if re.search(pattern, comment_lower):
+                return kw
     return None
 
 
@@ -338,7 +341,7 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
                 page_tok = p.get("access_token", long_token)
                 await http.post(
                     f"https://graph.facebook.com/v21.0/{ig_id}/subscribed_apps",
-                    params={"subscribed_fields": "comments", "access_token": page_tok}
+                    params={"subscribed_fields": "comments,messages", "access_token": page_tok}
                 )
                 break
 
@@ -354,7 +357,7 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
                 ig_user = ig_me_data.get("username", "instagram_creator")
                 await http.post(
                     f"https://graph.instagram.com/v21.0/{ig_id}/subscribed_apps",
-                    params={"subscribed_fields": "comments", "access_token": long_token}
+                    params={"subscribed_fields": "comments,messages", "access_token": long_token}
                 )
                 provider_detected = "instagram"
             else:
@@ -513,7 +516,7 @@ async def login(request: Request):
     return {"token": token, "name": user.get("name", "Creator")}
 
 
-# ---------------- MULTI-TENANT WEBHOOK (MULTI-KEYWORD + WORD-BOUNDARY + LOGS FIX) ----------------
+# ---------------- MULTI-TENANT WEBHOOK (COMMENTS + 2-STEP FOLLOW GATE) ----------------
 
 @app.get("/webhook")
 async def verify_webhook(request: Request):
@@ -538,14 +541,49 @@ async def handle_webhook(request: Request):
 
             if owner:
                 owner_id = str(owner["_id"])
-                real_ig_id, access_token, _, provider = get_user_ig_creds(owner)
+                real_ig_id, access_token, ig_handle, provider = get_user_ig_creds(owner)
                 real_ig_id = real_ig_id or target_ig_id
             else:
                 owner_id = "default"
                 real_ig_id = target_ig_id
                 access_token = DEFAULT_PAGE_TOKEN
+                ig_handle = "our profile"
                 provider = "instagram" if access_token.startswith("IG") else "facebook"
 
+            # A. Handle 2-Step Follow Gate Quick Reply Button Taps ("UNLOCK:<rule_id>")
+            for msg_event in entry.get("messaging", []):
+                sender_id = str(msg_event.get("sender", {}).get("id") or "")
+                if not sender_id or sender_id == real_ig_id or sender_id == target_ig_id:
+                    continue
+                message_obj = msg_event.get("message", {})
+                if message_obj.get("is_echo"):
+                    continue
+                qr_payload = (message_obj.get("quick_reply") or {}).get("payload", "")
+                postback_payload = (msg_event.get("postback") or {}).get("payload", "")
+                payload = qr_payload or postback_payload
+
+                if payload.startswith("UNLOCK:") and rules_col is not None:
+                    rule_id_str = payload.split(":", 1)[1].strip()
+                    rule = rules_col.find_one({"_id": ObjectId(rule_id_str)})
+                    if rule:
+                        dm_status, dm_resp_text = await send_user_id_dm(
+                            real_ig_id, access_token, sender_id, rule["dm_message"], provider
+                        )
+                        if dm_status == 200:
+                            rules_col.update_one({"_id": rule["_id"]}, {"$inc": {"hits": 1}})
+                        if logs_col is not None:
+                            logs_col.insert_one({
+                                "user_id": owner_id,
+                                "username": sender_id,
+                                "comment_text": "[Follow Gate Unlocked]",
+                                "keyword": rule.get("keyword", ""),
+                                "media_label": rule.get("media_label", "All Posts & Reels"),
+                                "dm_status": dm_status,
+                                "dm_error": "" if dm_status == 200 else dm_resp_text[:180],
+                                "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                            })
+
+            # B. Handle Incoming Reel/Post Comments
             for change in entry.get("changes", []):
                 if change.get("field") == "comments":
                     value = change.get("value", {})
@@ -595,9 +633,14 @@ async def handle_webhook(request: Request):
                     if sent_col is not None and sent_col.find_one({"key": dedup_key}):
                         continue
 
-                    dm_status, dm_resp_text = await send_private_dm(
-                        real_ig_id, access_token, comment_id, matched_rule["dm_message"], provider
-                    )
+                    if matched_rule.get("require_follow"):
+                        dm_status, dm_resp_text = await send_follow_gate_dm(
+                            real_ig_id, access_token, comment_id, ig_handle, str(matched_rule["_id"]), provider
+                        )
+                    else:
+                        dm_status, dm_resp_text = await send_private_dm(
+                            real_ig_id, access_token, comment_id, matched_rule["dm_message"], provider
+                        )
 
                     cfg = settings_col.find_one({"_id": owner_id}) or settings_col.find_one({"_id": "global"})
                     if cfg and cfg.get("enable_public_reply", True):
@@ -606,7 +649,8 @@ async def handle_webhook(request: Request):
 
                     if sent_col is not None and dm_status == 200:
                         sent_col.insert_one({"key": dedup_key, "ts": datetime.now(timezone.utc).isoformat()})
-                        rules_col.update_one({"_id": matched_rule["_id"]}, {"$inc": {"hits": 1}})
+                        if not matched_rule.get("require_follow"):
+                            rules_col.update_one({"_id": matched_rule["_id"]}, {"$inc": {"hits": 1}})
 
                     if logs_col is not None:
                         logs_col.insert_one({
@@ -627,6 +671,39 @@ async def send_private_dm(ig_id: str, token: str, comment_id: str, message_text:
     url = f"{base}/{ig_id}/messages"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
     payload = {"recipient": {"comment_id": comment_id}, "message": {"text": message_text[:1000]}}
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        res = await http.post(url, json=payload, headers=headers)
+        return res.status_code, res.text
+
+
+async def send_follow_gate_dm(ig_id: str, token: str, comment_id: str, ig_handle: str, rule_id: str, provider: str = "facebook"):
+    base = get_graph_base(provider)
+    url = f"{base}/{ig_id}/messages"
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    handle_txt = f"@{ig_handle}" if ig_handle and ig_handle != "Not Connected" else "our profile"
+    payload = {
+        "recipient": {"comment_id": comment_id},
+        "message": {
+            "text": f"Hey! 👋 Make sure you're following {handle_txt}, then tap below to unlock your link:",
+            "quick_replies": [
+                {
+                    "content_type": "text",
+                    "title": "✅ I've Followed",
+                    "payload": f"UNLOCK:{rule_id}"
+                }
+            ]
+        }
+    }
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        res = await http.post(url, json=payload, headers=headers)
+        return res.status_code, res.text
+
+
+async def send_user_id_dm(ig_id: str, token: str, recipient_id: str, message_text: str, provider: str = "facebook"):
+    base = get_graph_base(provider)
+    url = f"{base}/{ig_id}/messages"
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    payload = {"recipient": {"id": recipient_id}, "message": {"text": message_text[:1000]}}
     async with httpx.AsyncClient(timeout=15.0) as http:
         res = await http.post(url, json=payload, headers=headers)
         return res.status_code, res.text
@@ -683,6 +760,7 @@ async def get_state(request: Request):
         "dm_message": r["dm_message"],
         "media_id": str(r.get("media_id") or "ALL"),
         "media_label": r.get("media_label") or "All Posts & Reels",
+        "require_follow": bool(r.get("require_follow", False)),
         "active": r.get("active", True),
         "hits": r.get("hits", 0)
     } for r in rules_col.find({"user_id": uid}).sort("created_at", DESCENDING)]
@@ -731,12 +809,32 @@ async def save_rule(request: Request):
     dm_message = (body.get("dm_message") or "").strip()[:1000]
     media_id = str(body.get("media_id") or "ALL").strip()
     media_label = (body.get("media_label") or "All Posts & Reels").strip()
+    require_follow = bool(body.get("require_follow", False))
     if not keyword or not dm_message:
         raise HTTPException(status_code=400, detail="Keyword(s) and message required")
     if rule_id:
-        rules_col.update_one({"_id": ObjectId(rule_id), "user_id": uid}, {"$set": {"keyword": keyword, "dm_message": dm_message, "media_id": media_id, "media_label": media_label}})
+        rules_col.update_one(
+            {"_id": ObjectId(rule_id), "user_id": uid},
+            {"$set": {
+                "keyword": keyword,
+                "dm_message": dm_message,
+                "media_id": media_id,
+                "media_label": media_label,
+                "require_follow": require_follow
+            }}
+        )
     else:
-        rules_col.insert_one({"user_id": uid, "keyword": keyword, "dm_message": dm_message, "media_id": media_id, "media_label": media_label, "active": True, "hits": 0, "created_at": datetime.now(timezone.utc).isoformat()})
+        rules_col.insert_one({
+            "user_id": uid,
+            "keyword": keyword,
+            "dm_message": dm_message,
+            "media_id": media_id,
+            "media_label": media_label,
+            "require_follow": require_follow,
+            "active": True,
+            "hits": 0,
+            "created_at": datetime.now(timezone.utc).isoformat()
+        })
     return {"ok": True}
 
 
@@ -1162,7 +1260,7 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </h1>
 
     <p class="anim-3" style="color:#a1a1aa;font-size:clamp(15px, 2.2vw, 19px);max-width:650px;margin:22px auto 0;line-height:1.6;">
-      Flagship Instagram automation engineered for high-converting creators & brands. Lock unique links to unlimited Reels, double comment velocity with rotating public replies, and capture leads 24/7.
+      Flagship Instagram automation engineered for high-converting creators & brands. Lock unique links to unlimited Reels, boost followers with 2-step Follow Gates, and capture leads 24/7.
     </p>
 
     <div class="anim-4" style="margin-top:32px;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
@@ -1292,12 +1390,12 @@ LANDING_HTML = f"""<!DOCTYPE html>
       <div class="card card-hover" style="padding:26px;">
         <span class="mono" style="font-size:12px;color:#818cf8;font-weight:700;">01 / MULTI-KEYWORD TRIGGERS</span>
         <h3 style="font-size:18px;font-weight:700;margin-top:8px;">Per-Reel & Multi-Keyword Precision</h3>
-        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Lock comma-separated keywords (UPPER, lower, or Title Case) to any specific Reel or Post without cross-triggering.</p>
+        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Lock comma-separated keywords & emojis to any specific Reel or Post without cross-triggering.</p>
       </div>
       <div class="card card-hover" style="padding:26px;">
-        <span class="mono" style="font-size:12px;color:#f472b6;font-weight:700;">02 / SUB-SECOND WEBHOOKS</span>
-        <h3 style="font-size:18px;font-weight:700;margin-top:8px;">Instant Inbox Delivery</h3>
-        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Async FastAPI engine dispatches your DM while the prospect is still watching your Reel.</p>
+        <span class="mono" style="font-size:12px;color:#f472b6;font-weight:700;">02 / 2-STEP FOLLOW GATE</span>
+        <h3 style="font-size:18px;font-weight:700;margin-top:8px;">Follower-First Unlock Prompt</h3>
+        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Optional 2-step quick-reply prompt nudges commenters to follow your profile before unlocking the final link.</p>
       </div>
       <div class="card card-hover" style="padding:26px;">
         <span class="mono" style="font-size:12px;color:#fbbf24;font-weight:700;">03 / SMART DEDUPLICATION</span>
@@ -1385,18 +1483,18 @@ LANDING_HTML = f"""<!DOCTYPE html>
 
       <div class="faq-item">
         <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-          <span>Can I add multiple keywords and uppercase/lowercase variations?</span>
+          <span>How does the 2-Step Follow Gate work?</span>
           <span style="color:#818cf8;">+</span>
         </button>
-        <div class="faq-a">Yes! Enter comma-separated keywords like <b>link, price, brochure</b>—DropDM automatically matches UPPERCASE, lowercase, and Capitalized comments (or use <b>*</b> to trigger on any comment).</div>
+        <div class="faq-a">When enabled on a rule, DropDM first sends a Quick Reply prompt asking the commenter to follow your profile and tap "✅ I've Followed"—delivering the private link as soon as they tap.</div>
       </div>
 
       <div class="faq-item" style="border-bottom:none;">
         <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-          <span>What happens if someone comments multiple times on the same Reel?</span>
+          <span>Can I add multiple keywords and emojis?</span>
           <span style="color:#818cf8;">+</span>
         </button>
-        <div class="faq-a">DropDM includes built-in smart deduplication so each follower receives only one clean DM per Reel trigger, preventing duplicate spam messages.</div>
+        <div class="faq-a">Yes! Enter comma-separated keywords & emojis like <b>link, price, 🙌</b>—DropDM automatically matches UPPERCASE, lowercase, and emoji comments (or use <b>*</b> to trigger on any comment).</div>
       </div>
     </div>
   </section>
@@ -1674,7 +1772,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <div>
           <h2 id="formTitle" style="font-size:17px;font-weight:700;">Create Reel / Post Automation</h2>
-          <p style="font-size:12px;color:#a1a1aa;">Add multiple comma-separated keywords (matches UPPER, lower & Capitalized comments automatically)</p>
+          <p style="font-size:12px;color:#a1a1aa;">Add multiple comma-separated keywords & emojis (matches UPPER, lower & Capitalized comments automatically)</p>
         </div>
         <span class="mono" style="font-size:11px;color:#a5b4fc;background:rgba(99,102,241,0.12);padding:4px 10px;border-radius:99px;">Multi-Keyword</span>
       </div>
@@ -1686,7 +1784,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
         </div>
         <div>
           <label style="display:block;font-size:12px;color:#d4d4d8;margin-bottom:6px;">2. Trigger Keywords (comma-separated, or * for any)</label>
-          <input id="kwInput" type="text" placeholder="e.g. link, price, brochure" class="inp" />
+          <input id="kwInput" type="text" placeholder="e.g. link, price, 🙌" class="inp" />
         </div>
       </div>
       <div>
@@ -1696,6 +1794,13 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
         </div>
         <textarea id="dmInput" rows="3" maxlength="1000" oninput="updateCharCount()" placeholder="Hey! Here is your link: https://..." class="inp"></textarea>
       </div>
+      <label style="display:flex;align-items:center;gap:10px;font-size:13px;color:#e4e4e7;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);padding:11px 14px;border-radius:14px;cursor:pointer;">
+        <input id="followGateChk" type="checkbox" style="width:18px;height:18px;accent-color:#ec4899;" />
+        <div>
+          <span style="font-weight:600;">Require Follow Gate (2-Step Unlock)</span>
+          <span style="display:block;font-size:11.5px;color:#a1a1aa;">Sends a quick-reply prompt asking commenters to follow your profile & tap "✅ I've Followed" before sending the main link.</span>
+        </div>
+      </label>
       <div style="display:flex;gap:10px;">
         <button onclick="saveRule()" class="btn-white" style="padding:11px 22px;font-size:13px;">Save Automation</button>
         <button id="cancelBtn" onclick="resetForm()" class="btn-glass" style="display:none;padding:11px 18px;font-size:13px;">Cancel</button>
@@ -1802,11 +1907,14 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
         const chips = (r.keyword || "").split(",").map(k => k.trim()).filter(Boolean).map(k =>
           `<span class="mono" style="background:rgba(99,102,241,0.18);color:#a5b4fc;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:700;">#${{k}}</span>`
         ).join(" ");
+        const gateBadge = r.require_follow
+          ? `<span class="mono" style="background:rgba(236,72,153,0.16);color:#f472b6;padding:2px 8px;border-radius:99px;font-size:10.5px;font-weight:700;">Follow Gate</span>`
+          : "";
         return `
         <div class="card card-hover" style="padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
           <div>
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
-              <div style="display:flex;flex-wrap:wrap;gap:5px;">${{chips}}</div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px;">${{chips}} ${{gateBadge}}</div>
               <span style="font-size:12px;color:#a1a1aa;white-space:nowrap;">${{r.hits}} DMs sent</span>
             </div>
             <div style="font-size:11px;color:#fbbf24;margin-bottom:8px;">${{r.media_id === 'ALL' ? 'All Posts & Reels' : 'Locked: ' + r.media_label}}</div>
@@ -1839,11 +1947,12 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       const id = document.getElementById("editRuleId").value || null;
       const keyword = document.getElementById("kwInput").value;
       const dm_message = document.getElementById("dmInput").value;
+      const require_follow = document.getElementById("followGateChk").checked;
       const sel = document.getElementById("mediaSelect");
       const media_id = sel.value || "ALL";
       const media_label = media_id === "ALL" ? "All Posts & Reels" : (igMediaMap[media_id]?.label || media_id);
       if (!keyword || !dm_message) return showToast("Enter keyword(s) and DM message");
-      await api("/api/rules", "POST", {{ id, keyword, dm_message, media_id, media_label }});
+      await api("/api/rules", "POST", {{ id, keyword, dm_message, media_id, media_label, require_follow }});
       resetForm(); loadState(); showToast("Automation saved!");
     }}
 
@@ -1852,6 +1961,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       document.getElementById("editRuleId").value = r.id;
       document.getElementById("kwInput").value = r.keyword;
       document.getElementById("dmInput").value = r.dm_message;
+      document.getElementById("followGateChk").checked = !!r.require_follow;
       updateCharCount();
       document.getElementById("mediaSelect").value = r.media_id;
       document.getElementById("cancelBtn").style.display = "inline-flex";
@@ -1863,6 +1973,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       document.getElementById("editRuleId").value = "";
       document.getElementById("kwInput").value = "";
       document.getElementById("dmInput").value = "";
+      document.getElementById("followGateChk").checked = false;
       updateCharCount();
       document.getElementById("mediaSelect").value = "ALL";
       document.getElementById("cancelBtn").style.display = "none";
