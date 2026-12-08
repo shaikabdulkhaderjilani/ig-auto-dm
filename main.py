@@ -55,6 +55,7 @@ logs_col = db["logs"] if db is not None else None
 sent_col = db["sent_history"] if db is not None else None
 invites_col = db["invites"] if db is not None else None
 platform_col = db["platform_config"] if db is not None else None
+follow_gate_col = db["follow_gate_state"] if db is not None else None
 
 
 def hash_pwd(pwd: str) -> str:
@@ -70,7 +71,6 @@ def match_rule_keyword(rule: dict, comment_lower: str) -> str | None:
     for kw in kw_list:
         if kw == "*":
             return "*"
-        # Emojis / symbols match anywhere; words use word-boundary safe matching
         if not re.search(r"\w", kw):
             if kw in comment_lower:
                 return kw
@@ -83,6 +83,32 @@ def match_rule_keyword(rule: dict, comment_lower: str) -> str | None:
 
 def get_graph_base(auth_provider: str) -> str:
     return "https://graph.instagram.com/v21.0" if auth_provider == "instagram" else "https://graph.facebook.com/v21.0"
+
+
+async def is_user_following_ig(ig_id: str, token: str, sender_id: str, provider: str = "facebook") -> tuple[bool, bool]:
+    """
+    Returns (is_following, check_supported).
+    Checks if sender_id is in IG account's followers list via Graph API.
+    """
+    base = get_graph_base(provider)
+    url = f"{base}/{ig_id}/followers"
+    params = {"limit": 1000, "access_token": token}
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as http:
+            while url:
+                res = await http.get(url, params=params)
+                if res.status_code != 200:
+                    return False, False
+                payload = res.json()
+                for item in payload.get("data", []):
+                    if str(item.get("id") or "") == str(sender_id):
+                        return True, True
+                next_url = payload.get("paging", {}).get("next")
+                url = next_url
+                params = {}
+        return False, True
+    except Exception:
+        return False, False
 
 
 def init_defaults():
@@ -276,7 +302,6 @@ def build_unified_login_url(state_val: str) -> str:
 
 @app.post("/api/auth/start-ig-invite")
 async def start_ig_invite(request: Request):
-    """Validates Invite Key first, then opens Meta Unified Instagram Login directly."""
     cfg = platform_col.find_one({"_id": "main"}) if platform_col is not None else None
     if cfg and not cfg.get("allow_signups", True):
         raise HTTPException(status_code=403, detail="New activations are currently paused by admin.")
@@ -295,7 +320,6 @@ async def start_ig_invite(request: Request):
 
 @app.get("/api/auth/ig-login-url")
 async def ig_direct_login_url():
-    """1-Click Sign In with Instagram for returning clients."""
     return {"url": build_unified_login_url("LOGIN")}
 
 
@@ -345,7 +369,6 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
                 )
                 break
 
-        # Fallback if Unified Login returns direct IG user token instead of Page list
         if not ig_id:
             ig_me = await http.get(
                 "https://graph.instagram.com/v21.0/me",
@@ -370,7 +393,6 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
 
     session_token = secrets.token_hex(24)
 
-    # Case 1: Existing user reconnecting from Dashboard
     if state.startswith("RECONNECT:") and users_col is not None:
         uid = state.split(":", 1)[1].strip()
         users_col.update_one(
@@ -385,7 +407,6 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
         )
         return RedirectResponse("/dashboard?ig_connected=1")
 
-    # Case 2: Returning client logging in via "Sign in with Instagram"
     existing_user = users_col.find_one({"ig_user_id": ig_id}) if users_col is not None else None
     if existing_user:
         if existing_user.get("blocked"):
@@ -402,7 +423,6 @@ async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
         )
         return RedirectResponse(f"/dashboard?session_token={session_token}&ig_connected=1")
 
-    # Case 3: New client redeeming Invite Key -> Auto-create account & open Dashboard
     if not state.startswith("INVITE:"):
         return RedirectResponse("/signup?ig_error=invite_key_required_first")
 
@@ -516,7 +536,7 @@ async def login(request: Request):
     return {"token": token, "name": user.get("name", "Creator")}
 
 
-# ---------------- MULTI-TENANT WEBHOOK (COMMENTS + 2-STEP FOLLOW GATE) ----------------
+# ---------------- MULTI-TENANT WEBHOOK (COMMENTS + STRICT FOLLOW GATE) ----------------
 
 @app.get("/webhook")
 async def verify_webhook(request: Request):
@@ -550,7 +570,7 @@ async def handle_webhook(request: Request):
                 ig_handle = "our profile"
                 provider = "instagram" if access_token.startswith("IG") else "facebook"
 
-            # A. Handle 2-Step Follow Gate Quick Reply Button Taps ("UNLOCK:<rule_id>")
+            # A. Handle "I've Followed" button clicks & DMs
             for msg_event in entry.get("messaging", []):
                 sender_id = str(msg_event.get("sender", {}).get("id") or "")
                 if not sender_id or sender_id == real_ig_id or sender_id == target_ig_id:
@@ -558,24 +578,74 @@ async def handle_webhook(request: Request):
                 message_obj = msg_event.get("message", {})
                 if message_obj.get("is_echo"):
                     continue
+
                 qr_payload = (message_obj.get("quick_reply") or {}).get("payload", "")
                 postback_payload = (msg_event.get("postback") or {}).get("payload", "")
-                payload = qr_payload or postback_payload
+                msg_text_lower = (message_obj.get("text") or "").strip().lower()
 
-                if payload.startswith("UNLOCK:") and rules_col is not None:
-                    rule_id_str = payload.split(":", 1)[1].strip()
-                    rule = rules_col.find_one({"_id": ObjectId(rule_id_str)})
+                payload = qr_payload or postback_payload
+                pending_doc = follow_gate_col.find_one({"sender_id": sender_id, "unlocked": False}) if follow_gate_col is not None else None
+
+                is_followed_click = payload.startswith("UNLOCK:") or (
+                    pending_doc is not None and ("followed" in msg_text_lower or "follow" in msg_text_lower)
+                )
+
+                if is_followed_click and rules_col is not None:
+                    rule_id_str = payload.split(":", 1)[1].strip() if payload.startswith("UNLOCK:") else (pending_doc.get("rule_id") if pending_doc else "")
+                    rule = rules_col.find_one({"_id": ObjectId(rule_id_str)}) if rule_id_str else None
+                    if not rule and pending_doc:
+                        rule = rules_col.find_one({"_id": ObjectId(pending_doc["rule_id"])})
+
                     if rule:
+                        followed_now, api_supported = await is_user_following_ig(real_ig_id, access_token, sender_id, provider)
+
+                        # If Graph API followers endpoint isn't permitted/supported, require 2nd confirmation tap
+                        if not api_supported and follow_gate_col is not None:
+                            attempts = (pending_doc.get("attempts", 0) + 1) if pending_doc else 1
+                            if attempts < 2:
+                                follow_gate_col.update_one(
+                                    {"sender_id": sender_id, "rule_id": str(rule["_id"])},
+                                    {"$set": {"unlocked": False, "attempts": attempts}},
+                                    upsert=True
+                                )
+                                await send_not_followed_dm(real_ig_id, access_token, sender_id, ig_handle, str(rule["_id"]), provider)
+                                continue
+                            followed_now = True
+
+                        if not followed_now:
+                            # User hasn't followed yet -> send "follow avvaledhu, follow avvu" prompt again
+                            dm_status, dm_resp_text = await send_not_followed_dm(
+                                real_ig_id, access_token, sender_id, ig_handle, str(rule["_id"]), provider
+                            )
+                            if logs_col is not None:
+                                logs_col.insert_one({
+                                    "user_id": owner_id,
+                                    "username": sender_id,
+                                    "comment_text": "[Not Following Yet - Prompt Sent]",
+                                    "keyword": rule.get("keyword", ""),
+                                    "media_label": rule.get("media_label", "All Posts & Reels"),
+                                    "dm_status": dm_status,
+                                    "dm_error": "" if dm_status == 200 else dm_resp_text[:180],
+                                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+                                })
+                            continue
+
+                        # User has followed -> send main link DM & mark unlocked
                         dm_status, dm_resp_text = await send_user_id_dm(
                             real_ig_id, access_token, sender_id, rule["dm_message"], provider
                         )
-                        if dm_status == 200:
+                        if follow_gate_col is not None and dm_status == 200:
+                            follow_gate_col.update_one(
+                                {"sender_id": sender_id, "rule_id": str(rule["_id"])},
+                                {"$set": {"unlocked": True}},
+                                upsert=True
+                            )
                             rules_col.update_one({"_id": rule["_id"]}, {"$inc": {"hits": 1}})
                         if logs_col is not None:
                             logs_col.insert_one({
                                 "user_id": owner_id,
                                 "username": sender_id,
-                                "comment_text": "[Follow Gate Unlocked]",
+                                "comment_text": "[Follow Verified - Link Sent]",
                                 "keyword": rule.get("keyword", ""),
                                 "media_label": rule.get("media_label", "All Posts & Reels"),
                                 "dm_status": dm_status,
@@ -606,7 +676,6 @@ async def handle_webhook(request: Request):
                     matched_rule = None
                     matched_kw = None
 
-                    # 1. Priority: Specific Post/Reel locked rules
                     for rule in active_rules:
                         if str(rule.get("media_id") or "ALL") == media_id:
                             hit = match_rule_keyword(rule, comment_lower)
@@ -615,7 +684,6 @@ async def handle_webhook(request: Request):
                                 matched_kw = hit
                                 break
 
-                    # 2. Fallback: Global ("ALL") rules
                     if not matched_rule:
                         for rule in active_rules:
                             if str(rule.get("media_id") or "ALL") == "ALL":
@@ -628,12 +696,17 @@ async def handle_webhook(request: Request):
                     if not matched_rule:
                         continue
 
-                    # Rule-level deduplication so multi-keyword comments don't trigger duplicate DMs
                     dedup_key = f"{commenter_id}_{media_id}_{matched_rule['_id']}"
                     if sent_col is not None and sent_col.find_one({"key": dedup_key}):
                         continue
 
                     if matched_rule.get("require_follow"):
+                        if follow_gate_col is not None:
+                            follow_gate_col.update_one(
+                                {"sender_id": commenter_id, "rule_id": str(matched_rule["_id"])},
+                                {"$set": {"unlocked": False, "attempts": 0, "updated_at": datetime.now(timezone.utc).isoformat()}},
+                                upsert=True
+                            )
                         dm_status, dm_resp_text = await send_follow_gate_dm(
                             real_ig_id, access_token, comment_id, ig_handle, str(matched_rule["_id"]), provider
                         )
@@ -684,7 +757,30 @@ async def send_follow_gate_dm(ig_id: str, token: str, comment_id: str, ig_handle
     payload = {
         "recipient": {"comment_id": comment_id},
         "message": {
-            "text": f"Hey! 👋 Make sure you're following {handle_txt}, then tap below to unlock your link:",
+            "text": f"Hey! 👋 First follow {handle_txt}, then tap below to unlock your link:",
+            "quick_replies": [
+                {
+                    "content_type": "text",
+                    "title": "✅ I've Followed",
+                    "payload": f"UNLOCK:{rule_id}"
+                }
+            ]
+        }
+    }
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        res = await http.post(url, json=payload, headers=headers)
+        return res.status_code, res.text
+
+
+async def send_not_followed_dm(ig_id: str, token: str, recipient_id: str, ig_handle: str, rule_id: str, provider: str = "facebook"):
+    base = get_graph_base(provider)
+    url = f"{base}/{ig_id}/messages"
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    handle_txt = f"@{ig_handle}" if ig_handle and ig_handle != "Not Connected" else "our profile"
+    payload = {
+        "recipient": {"id": recipient_id},
+        "message": {
+            "text": f"🚫 Follow avvaledhu! Mundhu {handle_txt} ni follow ayyi, tarvata 'I've Followed' click cheyyi — follow ayyaka ne link vasthundhi:",
             "quick_replies": [
                 {
                     "content_type": "text",
@@ -767,7 +863,6 @@ async def get_state(request: Request):
 
     cfg = settings_col.find_one({"_id": uid}) or {"enable_public_reply": True, "public_replies": []}
 
-    # Include legacy pre-migration logs for master account so Recent Auto-DM Activity never looks empty
     if ig_username == "dragoncj_official":
         log_filter = {"$or": [{"user_id": uid}, {"user_id": {"$exists": False}}, {"user_id": "default"}]}
     else:
@@ -876,16 +971,9 @@ FAST_HEAD = """
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html {
-      scroll-behavior: smooth;
-      -webkit-text-size-adjust: 100%;
-      background-color: #07070c;
-      min-height: 100%;
-    }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; background-color: #07070c; min-height: 100%; }
     body {
-      min-height: 100vh;
-      min-height: 100dvh;
-      background-color: #07070c;
+      min-height: 100vh; min-height: 100dvh; background-color: #07070c;
       background-image:
         linear-gradient(to right, rgba(255,255,255,0.028) 1px, transparent 1px),
         linear-gradient(to bottom, rgba(255,255,255,0.028) 1px, transparent 1px),
@@ -893,12 +981,8 @@ FAST_HEAD = """
         radial-gradient(circle at 85% 20%, rgba(236,72,153,0.24), transparent 48%),
         radial-gradient(circle at 50% 100%, rgba(99,102,241,0.22), transparent 50%);
       background-size: 52px 52px, 52px 52px, 100% 100%, 100% 100%, 100% 100%;
-      color: #f4f4f6;
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-      line-height: 1.5;
-      overflow-x: hidden;
-      padding-top: env(safe-area-inset-top);
-      padding-bottom: env(safe-area-inset-bottom);
+      color: #f4f4f6; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5; overflow-x: hidden; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
       -webkit-font-smoothing: antialiased;
     }
     a { color: inherit; text-decoration: none; }
@@ -906,7 +990,6 @@ FAST_HEAD = """
     button { cursor: pointer; border: none; background: none; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 
-    /* Ambient Animated Glow Stage */
     .glow-stage { position: fixed; inset: -60px; pointer-events: none; z-index: 0; overflow: hidden; }
     .glow-orb { position: absolute; border-radius: 50%; will-change: transform; animation: orbFloat 10s ease-in-out infinite alternate; }
     .glow-1 { width: 440px; height: 440px; top: -80px; left: -90px; background: radial-gradient(circle, rgba(99,102,241,0.36) 0%, transparent 70%); }
@@ -917,13 +1000,10 @@ FAST_HEAD = """
     .container { position: relative; z-index: 1; width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 20px; }
     .container-sm { position: relative; z-index: 1; width: 100%; max-width: 960px; margin: 0 auto; padding: 0 20px; }
 
-    /* Luxury 3D Tilt + Animated Gradient Border + Spotlight Cards */
     .card {
-      position: relative;
-      overflow: hidden;
+      position: relative; overflow: hidden;
       background: linear-gradient(180deg, rgba(26,26,38,0.92) 0%, rgba(13,13,19,0.98) 100%);
-      border: 1px solid rgba(255, 255, 255, 0.11);
-      border-radius: 26px;
+      border: 1px solid rgba(255, 255, 255, 0.11); border-radius: 26px;
       box-shadow: 0 22px 50px -15px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255,255,255,0.1);
       transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.35s ease, box-shadow 0.4s ease;
       transform-style: preserve-3d;
@@ -931,14 +1011,9 @@ FAST_HEAD = """
     .card::before {
       content: ""; position: absolute; top: 0; left: -100%; width: 70%; height: 1.5px;
       background: linear-gradient(90deg, transparent, rgba(129,140,248,0.9), rgba(244,114,182,0.9), transparent);
-      animation: cardEdgeBeam 5.5s ease-in-out infinite;
-      pointer-events: none;
+      animation: cardEdgeBeam 5.5s ease-in-out infinite; pointer-events: none;
     }
-    @keyframes cardEdgeBeam {
-      0%, 35% { left: -100%; opacity: 0; }
-      55% { opacity: 1; }
-      100% { left: 140%; opacity: 0; }
-    }
+    @keyframes cardEdgeBeam { 0%, 35% { left: -100%; opacity: 0; } 55% { opacity: 1; } 100% { left: 140%; opacity: 0; } }
     .card::after {
       content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
       background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 20%), rgba(129,140,248,0.16), transparent 55%);
@@ -951,14 +1026,10 @@ FAST_HEAD = """
     }
     .card-hover:active { transform: scale(0.985) !important; }
 
-    /* Shimmer Primary Button */
     .btn-white {
-      position: relative; overflow: hidden;
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      background: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%);
-      color: #09090b; font-weight: 700; font-size: 14px;
-      padding: 13px 26px; border-radius: 999px;
-      box-shadow: 0 10px 28px -6px rgba(255,255,255,0.34);
+      position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      background: linear-gradient(135deg, #ffffff 0%, #e4e4e7 100%); color: #09090b; font-weight: 700; font-size: 14px;
+      padding: 13px 26px; border-radius: 999px; box-shadow: 0 10px 28px -6px rgba(255,255,255,0.34);
       transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
     }
     .btn-white:hover { transform: translateY(-2px) scale(1.025); box-shadow: 0 16px 36px -6px rgba(255,255,255,0.48); }
@@ -966,17 +1037,14 @@ FAST_HEAD = """
     .btn-white::after {
       content: ""; position: absolute; top: 0; left: -130%; width: 55%; height: 100%;
       background: linear-gradient(90deg, transparent, rgba(255,255,255,0.95), transparent);
-      transform: skewX(-20deg);
-      animation: btnShimmer 3.6s infinite;
+      transform: skewX(-20deg); animation: btnShimmer 3.6s infinite;
     }
     @keyframes btnShimmer { 0%, 64% { left: -130%; } 100% { left: 165%; } }
 
     .btn-ig {
-      position: relative; overflow: hidden;
-      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
       background: linear-gradient(135deg, #f59e0b 0%, #ec4899 50%, #8b5cf6 100%);
-      color: #fff; font-weight: 700; font-size: 14px;
-      padding: 13px 24px; border-radius: 999px;
+      color: #fff; font-weight: 700; font-size: 14px; padding: 13px 24px; border-radius: 999px;
       box-shadow: 0 12px 30px -6px rgba(236,72,153,0.48);
       transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
     }
@@ -985,8 +1053,7 @@ FAST_HEAD = """
     .btn-glass {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
       background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
-      color: #f4f4f6; font-weight: 500; font-size: 14px;
-      padding: 13px 26px; border-radius: 999px;
+      color: #f4f4f6; font-weight: 500; font-size: 14px; padding: 13px 26px; border-radius: 999px;
       transition: background 0.25s ease, transform 0.25s ease, border-color 0.25s ease;
     }
     .btn-glass:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.28); transform: translateY(-2px); }
@@ -994,20 +1061,17 @@ FAST_HEAD = """
     .btn-grad {
       display: inline-flex; align-items: center; justify-content: center;
       background: linear-gradient(135deg, #6366f1 0%, #ec4899 100%);
-      color: #fff; font-weight: 600; font-size: 12px;
-      padding: 9px 18px; border-radius: 999px;
+      color: #fff; font-weight: 600; font-size: 12px; padding: 9px 18px; border-radius: 999px;
       box-shadow: 0 6px 20px -4px rgba(99,102,241,0.48);
     }
 
     .inp {
-      width: 100%; background: #0a0a10;
-      border: 1px solid rgba(255,255,255,0.13);
+      width: 100%; background: #0a0a10; border: 1px solid rgba(255,255,255,0.13);
       border-radius: 14px; padding: 12px 15px; font-size: 14px;
       transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
     .inp:focus { outline: none; border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99,102,241,0.22); }
 
-    /* Navbar + Mobile Hamburger */
     .nav-wrap { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 100; padding: 0 14px; }
     .nav-bar {
       max-width: 1080px; margin: 0 auto; height: 56px; padding: 0 16px;
@@ -1019,8 +1083,7 @@ FAST_HEAD = """
     .brand-icon {
       width: 28px; height: 28px; border-radius: 9px;
       background: linear-gradient(135deg, #6366f1, #ec4899, #f59e0b);
-      display: flex; align-items: center; justify-content: center;
-      color: #fff; font-weight: 800; font-size: 13px;
+      display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 800; font-size: 13px;
     }
     .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13px; color: #a1a1aa; }
     .nav-links a { transition: color 0.2s ease; }
@@ -1028,8 +1091,7 @@ FAST_HEAD = """
     .nav-actions { display: flex; align-items: center; gap: 8px; }
     .nav-login-btn {
       font-size: 12.5px; font-weight: 600; color: #f4f4f6;
-      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15);
-      padding: 8px 15px; border-radius: 999px;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); padding: 8px 15px; border-radius: 999px;
     }
     .ham-btn {
       display: none; width: 38px; height: 38px; border-radius: 999px;
@@ -1045,8 +1107,7 @@ FAST_HEAD = """
     .mobile-drawer {
       display: none; max-width: 1080px; margin: 8px auto 0; padding: 14px;
       background: rgba(15, 15, 22, 0.98); border: 1px solid rgba(255,255,255,0.15);
-      border-radius: 22px; flex-direction: column; gap: 6px;
-      box-shadow: 0 24px 50px rgba(0,0,0,0.88);
+      border-radius: 22px; flex-direction: column; gap: 6px; box-shadow: 0 24px 50px rgba(0,0,0,0.88);
     }
     .mobile-drawer.open { display: flex; animation: drawerDrop 0.25s ease forwards; }
     .mobile-drawer a { padding: 11px 14px; border-radius: 12px; font-size: 14px; color: #e4e4e7; }
@@ -1056,57 +1117,31 @@ FAST_HEAD = """
       .ham-btn { display: flex; }
     }
 
-    /* Kinetic Typography & Motion Keyframes */
     @keyframes gradFlow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
     .grad-text {
-      background: linear-gradient(135deg, #818cf8, #f472b6, #fbbf24, #818cf8);
-      background-size: 240% 240%;
-      animation: gradFlow 4.5s ease infinite;
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background: linear-gradient(135deg, #818cf8, #f472b6, #fbbf24, #818cf8); background-size: 240% 240%;
+      animation: gradFlow 4.5s ease infinite; -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
-    @keyframes riseIn {
-      0% { opacity: 0.25; transform: translate3d(0, 20px, 0) scale(0.985); }
-      100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
-    }
+    @keyframes riseIn { 0% { opacity: 0.25; transform: translate3d(0, 20px, 0) scale(0.985); } 100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
     .anim-1 { animation: riseIn 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.02s both; }
     .anim-2 { animation: riseIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both; }
     .anim-3 { animation: riseIn 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s both; }
     .anim-4 { animation: riseIn 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.26s both; }
 
-    /* Realistic iPhone 16 Pro Titanium Bezel & Reel Animation */
-    @keyframes phoneLevitate {
-      0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
-      50% { transform: translate3d(0, -10px, 0) rotate(0.45deg); }
-    }
+    @keyframes phoneLevitate { 0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); } 50% { transform: translate3d(0, -10px, 0) rotate(0.45deg); } }
     .iphone-chassis {
-      animation: phoneLevitate 5s ease-in-out infinite;
-      will-change: transform;
+      animation: phoneLevitate 5s ease-in-out infinite; will-change: transform;
       background: linear-gradient(145deg, #2b2b38 0%, #101016 50%, #22222d 100%);
-      padding: 4px;
-      border-radius: 42px;
-      max-width: 348px;
-      width: 100%;
-      margin: 0 auto;
+      padding: 4px; border-radius: 42px; max-width: 348px; width: 100%; margin: 0 auto;
       box-shadow: 0 32px 75px rgba(0,0,0,0.92), 0 0 0 1px rgba(255,255,255,0.18), 0 0 42px -10px rgba(99,102,241,0.38);
     }
-    .iphone-screen {
-      background: #07070a;
-      border-radius: 38px;
-      padding: 12px 14px 16px;
-      overflow: hidden;
-      position: relative;
-    }
+    .iphone-screen { background: #07070a; border-radius: 38px; padding: 12px 14px 16px; overflow: hidden; position: relative; }
     .dynamic-island {
-      width: 92px; height: 22px; background: #000; border-radius: 99px;
-      margin: 0 auto; display: flex; align-items: center; justify-content: flex-end;
-      padding-right: 8px; border: 1px solid rgba(255,255,255,0.08);
+      width: 92px; height: 22px; background: #000; border-radius: 99px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; border: 1px solid rgba(255,255,255,0.08);
     }
     .di-lens { width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(circle, #312e81 30%, #09090b 80%); }
-    .ig-story-ring {
-      width: 32px; height: 32px; border-radius: 50%; padding: 2px;
-      background: linear-gradient(45deg, #f59e0b, #ec4899, #8b5cf6);
-      flex-shrink: 0;
-    }
+    .ig-story-ring { width: 32px; height: 32px; border-radius: 50%; padding: 2px; background: linear-gradient(45deg, #f59e0b, #ec4899, #8b5cf6); flex-shrink: 0; }
     .ig-story-inner {
       width: 100%; height: 100%; border-radius: 50%; background: #111118;
       display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 11px; color: #fff;
@@ -1122,25 +1157,17 @@ FAST_HEAD = """
     @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.35; transform: scale(1.45); } }
     .dot-live { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; display: inline-block; animation: pulseDot 1.5s infinite; }
 
-    /* Interactive Playbook Tabs */
     .tab-btn {
       padding: 10px 18px; border-radius: 999px; font-size: 13px; font-weight: 600;
-      color: #a1a1aa; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.09);
-      transition: all 0.25s ease;
+      color: #a1a1aa; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.09); transition: all 0.25s ease;
     }
-    .tab-btn.active {
-      color: #09090b; background: #ffffff; border-color: #ffffff;
-      box-shadow: 0 8px 24px -6px rgba(255,255,255,0.38);
-      transform: translateY(-1px);
-    }
+    .tab-btn.active { color: #09090b; background: #ffffff; border-color: #ffffff; box-shadow: 0 8px 24px -6px rgba(255,255,255,0.38); transform: translateY(-1px); }
 
-    /* FAQ Accordion */
     .faq-item { border-bottom: 1px solid rgba(255,255,255,0.08); padding: 18px 0; }
     .faq-q { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; font-weight: 600; font-size: 15px; }
     .faq-a { display: none; font-size: 13.5px; color: #a1a1aa; margin-top: 10px; line-height: 1.6; }
     .faq-item.open .faq-a { display: block; animation: msgPop 0.3s ease forwards; }
 
-    /* Grids */
     .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
     .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
@@ -1155,10 +1182,9 @@ FAST_HEAD = """
     td { padding: 12px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
 
     #toast {
-      position: fixed; bottom: 20px; right: 20px; z-index: 9999;
-      background: #181822; border: 1px solid rgba(129,140,248,0.45);
-      padding: 12px 18px; border-radius: 16px; font-size: 13px; font-weight: 500;
-      display: none; align-items: center; gap: 8px; box-shadow: 0 12px 30px rgba(0,0,0,0.85);
+      position: fixed; bottom: 20px; right: 20px; z-index: 9999; background: #181822;
+      border: 1px solid rgba(129,140,248,0.45); padding: 12px 18px; border-radius: 16px;
+      font-size: 13px; font-weight: 500; display: none; align-items: center; gap: 8px; box-shadow: 0 12px 30px rgba(0,0,0,0.85);
     }
     #toast.show { display: flex; animation: msgPop 0.3s ease forwards; }
   </style>
@@ -1191,9 +1217,7 @@ FAST_SCRIPTS = """
           const ry = ((x / r.width) - 0.5) * 5;
           card.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) translateY(-5px)`;
         });
-        card.addEventListener("mouseleave", () => {
-          card.style.transform = "";
-        });
+        card.addEventListener("mouseleave", () => { card.style.transform = ""; });
       });
     }
   </script>
@@ -1209,19 +1233,11 @@ LANDING_HTML = f"""<!DOCTYPE html>
   {FAST_HEAD}
 </head>
 <body>
-  <div class="glow-stage">
-    <div class="glow-orb glow-1"></div>
-    <div class="glow-orb glow-2"></div>
-    <div class="glow-orb glow-3"></div>
-  </div>
+  <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div><div class="glow-orb glow-3"></div></div>
 
-  <!-- Navbar: Mobile has Client Login BEFORE Hamburger -->
   <div class="nav-wrap">
     <nav class="nav-bar">
-      <a href="/" class="brand">
-        <span class="brand-icon">D</span>
-        <span>DropDM</span>
-      </a>
+      <a href="/" class="brand"><span class="brand-icon">D</span><span>DropDM</span></a>
       <div class="nav-links">
         <a href="#simulator">Live Engine</a>
         <a href="#playbooks">Playbooks</a>
@@ -1232,9 +1248,7 @@ LANDING_HTML = f"""<!DOCTYPE html>
       <div class="nav-actions">
         <a href="/login" class="nav-login-btn">Client Login</a>
         <a href="/signup" class="btn-white desktop-only" style="padding:8px 16px;font-size:12.5px;">Activate Key</a>
-        <button id="hamBtn" class="ham-btn" onclick="toggleMobileMenu()" aria-label="Menu">
-          <span></span><span></span><span></span>
-        </button>
+        <button id="hamBtn" class="ham-btn" onclick="toggleMobileMenu()" aria-label="Menu"><span></span><span></span><span></span></button>
       </div>
     </nav>
     <div id="mobileDrawer" class="mobile-drawer">
@@ -1248,48 +1262,28 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- Hero Section -->
   <section class="container-sm" style="padding-top:128px;padding-bottom:64px;text-align:center;">
     <div class="anim-1" style="display:inline-flex;align-items:center;gap:8px;padding:7px 15px;border-radius:999px;background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);font-size:11.5px;color:#d4d4d8;margin-bottom:24px;">
-      <span class="dot-live"></span>
-      <span>__HERO_BADGE__</span>
+      <span class="dot-live"></span><span>__HERO_BADGE__</span>
     </div>
-
     <h1 class="anim-2" style="font-size:clamp(2.4rem, 7vw, 4.8rem);font-weight:800;letter-spacing:-0.035em;line-height:1.05;color:#fff;">
       Every comment.<br />An instant <span class="grad-text">private DM.</span>
     </h1>
-
     <p class="anim-3" style="color:#a1a1aa;font-size:clamp(15px, 2.2vw, 19px);max-width:650px;margin:22px auto 0;line-height:1.6;">
       Flagship Instagram automation engineered for high-converting creators & brands. Lock unique links to unlimited Reels, boost followers with 2-step Follow Gates, and capture leads 24/7.
     </p>
-
     <div class="anim-4" style="margin-top:32px;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
       <a href="/signup" class="btn-white">Enter Private Invite Key →</a>
       <a href="#simulator" class="btn-glass">Test Live Engine ↓</a>
     </div>
-
-    <!-- Live Metrics Bar -->
     <div class="anim-4 grid-4" style="max-width:760px;margin:52px auto 0;padding-top:28px;border-top:1px solid rgba(255,255,255,0.1);">
-      <div>
-        <div style="font-size:24px;font-weight:800;">0.41s</div>
-        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Avg DM Speed</div>
-      </div>
-      <div>
-        <div class="grad-text" style="font-size:24px;font-weight:800;">Unlimited</div>
-        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Reels & Posts</div>
-      </div>
-      <div>
-        <div style="font-size:24px;font-weight:800;">3.4x</div>
-        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Lead Conversion</div>
-      </div>
-      <div>
-        <div style="font-size:24px;font-weight:800;color:#34d399;">Official</div>
-        <div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Meta Graph API</div>
-      </div>
+      <div><div style="font-size:24px;font-weight:800;">0.41s</div><div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Avg DM Speed</div></div>
+      <div><div class="grad-text" style="font-size:24px;font-weight:800;">Unlimited</div><div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Reels & Posts</div></div>
+      <div><div style="font-size:24px;font-weight:800;">3.4x</div><div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Lead Conversion</div></div>
+      <div><div style="font-size:24px;font-weight:800;color:#34d399;">Official</div><div style="font-size:11px;color:#71717a;text-transform:uppercase;letter-spacing:0.08em;">Meta Graph API</div></div>
     </div>
   </section>
 
-  <!-- Live Simulator Section (Realistic iPhone 16 Pro + Instagram Reel & DM UI) -->
   <section id="simulator" class="container-sm" style="padding-top:20px;padding-bottom:48px;">
     <div class="card grid-2" style="padding:30px;align-items:center;">
       <div>
@@ -1307,16 +1301,11 @@ LANDING_HTML = f"""<!DOCTYPE html>
           <span style="color:#34d399;">● READY</span> POST /webhook • Case-insensitive multi-keyword engine...
         </div>
       </div>
-
-      <!-- Realistic iPhone 16 Pro Titanium Bezel -->
       <div class="iphone-chassis">
         <div class="iphone-screen">
           <div style="display:flex;align-items:center;justify-content:space-between;font-size:10.5px;font-weight:700;color:#e4e4e7;margin-bottom:10px;padding:0 4px;">
-            <span>9:41</span>
-            <div class="dynamic-island"><span class="di-lens"></span></div>
-            <span style="font-size:9.5px;color:#a1a1aa;">5G • 100%</span>
+            <span>9:41</span><div class="dynamic-island"><span class="di-lens"></span></div><span style="font-size:9.5px;color:#a1a1aa;">5G • 100%</span>
           </div>
-
           <div style="background:linear-gradient(145deg,#151520,#0d0d13);border:1px solid rgba(255,255,255,0.09);border-radius:20px;padding:12px;margin-bottom:12px;">
             <div style="display:flex;align-items:center;gap:9px;margin-bottom:9px;">
               <div class="ig-story-ring"><div class="ig-story-inner">D</div></div>
@@ -1328,27 +1317,22 @@ LANDING_HTML = f"""<!DOCTYPE html>
                 <div style="font-size:10px;color:#71717a;">Original Audio • Reels</div>
               </div>
               <div style="display:flex;align-items:flex-end;gap:2px;height:14px;padding:2px 6px;border-radius:99px;background:rgba(99,102,241,0.15);">
-                <span class="eq-bar" style="animation-delay:0s;"></span>
-                <span class="eq-bar" style="animation-delay:0.25s;"></span>
-                <span class="eq-bar" style="animation-delay:0.45s;"></span>
+                <span class="eq-bar" style="animation-delay:0s;"></span><span class="eq-bar" style="animation-delay:0.25s;"></span><span class="eq-bar" style="animation-delay:0.45s;"></span>
               </div>
             </div>
             <p style="font-size:12px;color:#e4e4e7;line-height:1.45;">
               Comment <span style="color:#a5b4fc;font-weight:700;background:rgba(99,102,241,0.16);padding:1px 6px;border-radius:6px;">"LINK"</span> or <span style="color:#f472b6;font-weight:700;">"Price"</span> below for instant DM access! 👇
             </p>
           </div>
-
           <div id="simFeed" style="min-height:215px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;font-size:12px;">
             <div style="text-align:center;color:#71717a;font-size:11.5px;padding:46px 0;">Tap a keyword trigger on the left →</div>
           </div>
-
           <div style="width:105px;height:4px;background:rgba(255,255,255,0.22);border-radius:99px;margin:14px auto 0;"></div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Interactive Industry Playbooks -->
   <section id="playbooks" class="container" style="padding-top:36px;padding-bottom:48px;">
     <div style="text-align:center;margin-bottom:28px;">
       <span class="mono" style="font-size:11px;color:#fbbf24;font-weight:700;letter-spacing:0.15em;">HIGH-CONVERTING FUNNELS</span>
@@ -1359,7 +1343,6 @@ LANDING_HTML = f"""<!DOCTYPE html>
         <button id="tab-creators" class="tab-btn" onclick="switchPlaybook('creators')">Creators & Coaches</button>
       </div>
     </div>
-
     <div id="playbookCard" class="card grid-3" style="padding:28px;">
       <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:22px;transition:0.3s;">
         <div class="mono" style="font-size:11px;color:#818cf8;font-weight:700;">1. REEL CALL-TO-ACTION</div>
@@ -1379,7 +1362,6 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- 4-Card Capabilities Grid -->
   <section id="capabilities" class="container" style="padding-top:28px;padding-bottom:48px;">
     <div style="text-align:center;margin-bottom:32px;">
       <span class="mono" style="font-size:11px;color:#818cf8;font-weight:700;letter-spacing:0.15em;">CORE ARCHITECTURE</span>
@@ -1410,35 +1392,6 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </div>
   </section>
 
-  <!-- Manual Replies vs DropDM Comparison -->
-  <section id="compare" class="container-sm" style="padding-top:20px;padding-bottom:48px;">
-    <div style="text-align:center;margin-bottom:28px;">
-      <h2 style="font-size:clamp(1.7rem, 4vw, 2.5rem);font-weight:800;">Stop losing leads in comment sections.</h2>
-      <p style="font-size:13.5px;color:#a1a1aa;margin-top:6px;">See why serious accounts automate every post & reel trigger.</p>
-    </div>
-    <div class="grid-2">
-      <div class="card" style="padding:26px;border-color:rgba(239,68,68,0.22);">
-        <div style="font-size:12px;font-weight:700;color:#f87171;text-transform:uppercase;letter-spacing:0.1em;">Manual DM Workflow</div>
-        <ul style="list-style:none;margin-top:16px;display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:#a1a1aa;">
-          <li>✕ Hours of delay replying to comments manually</li>
-          <li>✕ Prospects lose interest and scroll away</li>
-          <li>✕ “Link in bio” loses 70% of mobile traffic</li>
-          <li>✕ Zero tracking of which Reel drove leads</li>
-        </ul>
-      </div>
-      <div class="card card-hover" style="padding:26px;border-color:rgba(52,211,153,0.38);">
-        <div style="font-size:12px;font-weight:700;color:#34d399;text-transform:uppercase;letter-spacing:0.1em;">DropDM VIP Engine</div>
-        <ul style="list-style:none;margin-top:16px;display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:#e4e4e7;">
-          <li>✓ Sub-second private DM delivery 24/7</li>
-          <li>✓ Multi-keyword links locked to each individual Reel</li>
-          <li>✓ Rotating public replies boost Explore reach</li>
-          <li>✓ Smart deduplication prevents spam loops</li>
-        </ul>
-      </div>
-    </div>
-  </section>
-
-  <!-- How It Works / Activated in 60 Seconds -->
   <section id="workflow" class="container-sm" style="padding-top:20px;padding-bottom:48px;">
     <div class="card" style="padding:32px;text-align:center;">
       <span class="mono" style="font-size:11px;color:#34d399;font-weight:700;letter-spacing:0.15em;">HOW IT WORKS</span>
@@ -1461,53 +1414,34 @@ LANDING_HTML = f"""<!DOCTYPE html>
           <p style="font-size:12.5px;color:#a1a1aa;margin-top:6px;">Select Reels, set multiple keywords, and let DropDM reply & DM 24/7.</p>
         </div>
       </div>
-      <div style="margin-top:28px;">
-        <a href="/signup" class="btn-white">Activate Invite Key →</a>
-      </div>
+      <div style="margin-top:28px;"><a href="/signup" class="btn-white">Activate Invite Key →</a></div>
     </div>
   </section>
 
-  <!-- Interactive FAQ -->
   <section id="faq" class="container-sm" style="padding-top:16px;padding-bottom:64px;">
     <div class="card" style="padding:30px;">
       <h2 style="font-size:24px;font-weight:800;margin-bottom:8px;">Frequently Asked Questions</h2>
       <p style="font-size:13px;color:#a1a1aa;margin-bottom:14px;">Everything you need to know about DropDM security & automation.</p>
-
       <div class="faq-item open">
-        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-          <span>Is DropDM 100% safe for my Instagram account?</span>
-          <span style="color:#818cf8;">+</span>
-        </button>
+        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')"><span>Is DropDM 100% safe for my Instagram account?</span><span style="color:#818cf8;">+</span></button>
         <div class="faq-a">Yes. DropDM uses the official Meta Instagram Graph API with standard OAuth authorization—we never ask for your Instagram password or use unauthorized bots.</div>
       </div>
-
       <div class="faq-item">
-        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-          <span>How does the 2-Step Follow Gate work?</span>
-          <span style="color:#818cf8;">+</span>
-        </button>
+        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')"><span>How does the 2-Step Follow Gate work?</span><span style="color:#818cf8;">+</span></button>
         <div class="faq-a">When enabled on a rule, DropDM first sends a Quick Reply prompt asking the commenter to follow your profile and tap "✅ I've Followed"—delivering the private link as soon as they tap.</div>
       </div>
-
       <div class="faq-item" style="border-bottom:none;">
-        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-          <span>Can I add multiple keywords and emojis?</span>
-          <span style="color:#818cf8;">+</span>
-        </button>
-        <div class="faq-a">Yes! Enter comma-separated keywords & emojis like <b>link, price, 🙌</b>—DropDM automatically matches UPPERCASE, lowercase, and emoji comments (or use <b>*</b> to trigger on any comment).</div>
+        <button class="faq-q" onclick="this.parentElement.classList.toggle('open')"><span>Can I add multiple keywords and emojis?</span><span style="color:#818cf8;">+</span></button>
+        <div class="faq-a">Yes! Enter comma-separated keywords & emojis like <b>link, price, 🙌</b>—DropDM automatically matches UPPERCASE, lowercase, and emoji comments.</div>
       </div>
     </div>
   </section>
 
-  <!-- Footer -->
   <footer style="position:relative;z-index:1;border-top:1px solid rgba(255,255,255,0.1);padding:28px 0;font-size:12px;color:#71717a;">
     <div class="container" style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:14px;">
       <span>© 2026 DropDM • Private Automation Infrastructure</span>
       <div style="display:flex;gap:20px;">
-        <a href="/privacy">Privacy Policy</a>
-        <a href="/terms">Terms of Service</a>
-        <a href="/data-deletion">Data Deletion</a>
-        <a href="/admin">Owner Panel</a>
+        <a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/data-deletion">Data Deletion</a><a href="/admin">Owner Panel</a>
       </div>
     </div>
   </footer>
@@ -1523,61 +1457,21 @@ LANDING_HTML = f"""<!DOCTYPE html>
       const feed = document.getElementById("simFeed");
       const con = document.getElementById("webhookConsole");
       con.innerHTML = `<span style="color:#fbbf24;">⚡ EVENT</span> Comment "${{kw}}" received → Matched rule (case-insensitive)...`;
-      feed.innerHTML = `
-        <div class="msg-pop" style="display:flex;align-items:center;gap:8px;background:#16161f;border:1px solid rgba(255,255,255,0.09);border-radius:16px;padding:8px 11px;align-self:flex-start;">
-          <span style="width:20px;height:20px;border-radius:50%;background:#27273a;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">P</span>
-          <div><span style="color:#a1a1aa;font-size:11px;">prospect_99</span> <b style="color:#fff;">${{kw}}</b></div>
-        </div>`;
+      feed.innerHTML = `<div class="msg-pop" style="display:flex;align-items:center;gap:8px;background:#16161f;border:1px solid rgba(255,255,255,0.09);border-radius:16px;padding:8px 11px;align-self:flex-start;"><span style="width:20px;height:20px;border-radius:50%;background:#27273a;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">P</span><div><span style="color:#a1a1aa;font-size:11px;">prospect_99</span> <b style="color:#fff;">${{kw}}</b></div></div>`;
       setTimeout(() => {{
-        feed.innerHTML += `
-          <div class="msg-pop" style="background:rgba(255,255,255,0.05);border-left:2px solid #818cf8;border-radius:10px;padding:6px 10px;margin-left:14px;align-self:flex-start;font-size:11px;color:#d4d4d8;">
-            <b>your_brand</b> ✓ Sent you a DM! Check message requests ✨
-          </div>
-          <div id="typingRow" class="msg-pop" style="align-self:flex-end;background:#1c1c28;border-radius:14px;padding:7px 12px;display:flex;gap:4px;align-items:center;">
-            <span class="t-dot" style="animation-delay:0s;"></span>
-            <span class="t-dot" style="animation-delay:0.2s;"></span>
-            <span class="t-dot" style="animation-delay:0.4s;"></span>
-          </div>`;
+        feed.innerHTML += `<div class="msg-pop" style="background:rgba(255,255,255,0.05);border-left:2px solid #818cf8;border-radius:10px;padding:6px 10px;margin-left:14px;align-self:flex-start;font-size:11px;color:#d4d4d8;"><b>your_brand</b> ✓ Sent you a DM! Check message requests ✨</div><div id="typingRow" class="msg-pop" style="align-self:flex-end;background:#1c1c28;border-radius:14px;padding:7px 12px;display:flex;gap:4px;align-items:center;"><span class="t-dot" style="animation-delay:0s;"></span><span class="t-dot" style="animation-delay:0.2s;"></span><span class="t-dot" style="animation-delay:0.4s;"></span></div>`;
       }}, 260);
       setTimeout(() => {{
         const tr = document.getElementById("typingRow");
         if (tr) tr.remove();
-        feed.innerHTML += `
-          <div class="msg-pop" style="background:linear-gradient(135deg,#6366f1 0%,#a855f7 55%,#ec4899 100%);color:#fff;border-radius:18px 18px 4px 18px;padding:10px 13px;align-self:flex-end;max-width:88%;box-shadow:0 12px 28px rgba(99,102,241,0.38);">
-            <div style="display:flex;justify-content:space-between;font-size:9.5px;opacity:0.85;margin-bottom:3px;">
-              <span>Instagram Direct</span><span>Seen just now</span>
-            </div>
-            <div style="line-height:1.4;">${{simReplies[kw]}}</div>
-          </div>`;
+        feed.innerHTML += `<div class="msg-pop" style="background:linear-gradient(135deg,#6366f1 0%,#a855f7 55%,#ec4899 100%);color:#fff;border-radius:18px 18px 4px 18px;padding:10px 13px;align-self:flex-end;max-width:88%;box-shadow:0 12px 28px rgba(99,102,241,0.38);"><div style="display:flex;justify-content:space-between;font-size:9.5px;opacity:0.85;margin-bottom:3px;"><span>Instagram Direct</span><span>Seen just now</span></div><div style="line-height:1.4;">${{simReplies[kw]}}</div></div>`;
         con.innerHTML = `<span style="color:#34d399;">✓ 200 OK</span> DM + Public Reply delivered in <b>410ms</b>`;
       }}, 720);
     }}
-
     const playbooks = {{
-      realestate: {{
-        hT: "Property Walkthrough Reel",
-        hX: "“Comment <b>DUBAI</b> below and I’ll DM you the floor plan, payment schedule & ROI brochure.”",
-        dT: "Direct Brochure & WhatsApp Link",
-        dX: "“Hey! Here is the private PDF brochure + direct WhatsApp priority line: https://wa.me/...”",
-        rT: "Zero Cold Leads Lost",
-        rX: "Prospects receive the brochure within 0.5 seconds while intent is at peak—3.4x higher site-visit bookings."
-      }},
-      ecommerce: {{
-        hT: "New Collection Drop Reel",
-        hX: "“Comment <b>DROP</b> to get the direct checkout link & secret 15% launch code in your DM!”",
-        dT: "Instant Checkout & Coupon DM",
-        dX: "“Your VIP link is live! Shop before stock sells out: https://store.com/drop (Code: VIP15)”",
-        rT: "3x Higher Checkout Rate",
-        rX: "Eliminates 'link in bio' friction and sends buyers straight to the exact product page."
-      }},
-      creators: {{
-        hT: "Tutorial / Resource Breakdown Reel",
-        hX: "“Comment <b>GUIDE</b> and I’ll send you the exact Notion template & step-by-step checklist.”",
-        dT: "Automated Resource Delivery",
-        dX: "“Here is your free template link! Let me know once you duplicate it: https://notion.so/...”",
-        rT: "Viral Comment Velocity",
-        rX: "Rotating public replies double your comment count and push Reels onto the Explore feed."
-      }}
+      realestate: {{ hT: "Property Walkthrough Reel", hX: "“Comment <b>DUBAI</b> below and I’ll DM you the floor plan, payment schedule & ROI brochure.”", dT: "Direct Brochure & WhatsApp Link", dX: "“Hey! Here is the private PDF brochure + direct WhatsApp priority line: https://wa.me/...”", rT: "Zero Cold Leads Lost", rX: "Prospects receive the brochure within 0.5 seconds while intent is at peak—3.4x higher site-visit bookings." }},
+      ecommerce: {{ hT: "New Collection Drop Reel", hX: "“Comment <b>DROP</b> to get the direct checkout link & secret 15% launch code in your DM!”", dT: "Instant Checkout & Coupon DM", dX: "“Your VIP link is live! Shop before stock sells out: https://store.com/drop (Code: VIP15)”", rT: "3x Higher Checkout Rate", rX: "Eliminates 'link in bio' friction and sends buyers straight to the exact product page." }},
+      creators: {{ hT: "Tutorial / Resource Breakdown Reel", hX: "“Comment <b>GUIDE</b> and I’ll send you the exact Notion template & step-by-step checklist.”", dT: "Automated Resource Delivery", dX: "“Here is your free template link! Let me know once you duplicate it: https://notion.so/...”", rT: "Viral Comment Velocity", rX: "Rotating public replies double your comment count and push Reels onto the Explore feed." }}
     }};
     function switchPlaybook(key) {{
       ["realestate", "ecommerce", "creators"].forEach(k => document.getElementById("tab-" + k).classList.toggle("active", k === key));
@@ -1608,50 +1502,33 @@ AUTH_HTML = f"""<!DOCTYPE html>
   <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
   <div class="card anim-1" style="position:relative;z-index:1;width:100%;max-width:420px;padding:30px;">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
-      <a href="/" class="brand" style="font-size:13px;color:#a1a1aa;">
-        <span class="brand-icon" style="width:24px;height:24px;font-size:11px;">D</span>
-        <span>Back to DropDM</span>
-      </a>
+      <a href="/" class="brand" style="font-size:13px;color:#a1a1aa;"><span class="brand-icon" style="width:24px;height:24px;font-size:11px;">D</span><span>Back to DropDM</span></a>
       <span class="mono" style="font-size:10px;padding:4px 10px;border-radius:99px;background:rgba(245,158,11,0.12);color:#fbbf24;border:1px solid rgba(245,158,11,0.25);">PRIVATE ACCESS</span>
     </div>
-
     <h1 id="authTitle" style="font-size:26px;font-weight:800;">Client Sign In</h1>
     <p id="authSub" style="font-size:12.5px;color:#a1a1aa;margin-top:4px;margin-bottom:22px;">Log in with Instagram in 1 click.</p>
-
-    <!-- Primary 1-Click Direct Instagram Flow -->
     <div id="igDirectBox" style="display:flex;flex-direction:column;gap:14px;">
       <div id="inviteWrap" style="display:none;">
         <label style="display:block;font-size:11.5px;color:#fbbf24;margin-bottom:6px;font-weight:600;">Step 1: Enter Private Invite Key</label>
         <input id="inviteInput" type="text" placeholder="e.g. RAHILVIP" class="inp mono" style="text-transform:uppercase;letter-spacing:0.12em;border-color:rgba(245,158,11,0.4);" />
       </div>
-
-      <button onclick="handleDirectIG()" id="igPrimaryBtn" class="btn-ig" style="width:100%;">
-        <span>Continue with Instagram →</span>
-      </button>
+      <button onclick="handleDirectIG()" id="igPrimaryBtn" class="btn-ig" style="width:100%;"><span>Continue with Instagram →</span></button>
     </div>
-
-    <!-- Collapsible Legacy Email/Password Login -->
     <div style="margin-top:18px;text-align:center;">
       <button onclick="toggleLegacy()" style="font-size:11.5px;color:#71717a;text-decoration:underline;">Use email & password instead</button>
     </div>
-
     <div id="legacyBox" style="display:none;flex-direction:column;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">
-      <div id="nameWrap" style="display:none;">
-        <input id="nameInput" type="text" placeholder="Creator / Brand Name" class="inp" />
-      </div>
+      <div id="nameWrap" style="display:none;"><input id="nameInput" type="text" placeholder="Creator / Brand Name" class="inp" /></div>
       <input id="emailInput" type="email" placeholder="Email Address" class="inp" />
       <input id="pwdInput" type="password" placeholder="Password" class="inp" />
       <button onclick="submitAuth()" id="submitBtn" class="btn-white" style="width:100%;">Sign In to Studio →</button>
     </div>
-
     <p id="errMsg" style="display:none;color:#f87171;font-size:12px;margin-top:14px;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);padding:10px 12px;border-radius:12px;"></p>
-
     <div style="margin-top:22px;padding-top:18px;border-top:1px solid rgba(255,255,255,0.1);text-align:center;font-size:12.5px;color:#a1a1aa;">
       <span id="switchText">Received a private invite key?</span>
       <button onclick="toggleMode()" id="switchBtn" style="color:#fff;font-weight:600;margin-left:6px;text-decoration:underline;">Activate VIP Account</button>
     </div>
   </div>
-
   {FAST_SCRIPTS}
   <script>
     let isSignup = window.location.pathname === "/signup";
@@ -1661,7 +1538,6 @@ AUTH_HTML = f"""<!DOCTYPE html>
       err.innerText = "Instagram Login Notice: " + params.get("ig_error").replaceAll("_", " ");
       err.style.display = "block";
     }}
-
     function renderMode() {{
       document.getElementById("authTitle").innerText = isSignup ? "Activate VIP Studio" : "Client Sign In";
       document.getElementById("authSub").innerText = isSignup
@@ -1669,30 +1545,20 @@ AUTH_HTML = f"""<!DOCTYPE html>
         : "Sign in directly with your connected Instagram account.";
       document.getElementById("inviteWrap").style.display = isSignup ? "block" : "none";
       document.getElementById("nameWrap").style.display = isSignup ? "block" : "none";
-      document.getElementById("igPrimaryBtn").innerHTML = isSignup
-        ? "<span>Verify Key & Login with Instagram →</span>"
-        : "<span>Sign in with Instagram →</span>";
+      document.getElementById("igPrimaryBtn").innerHTML = isSignup ? "<span>Verify Key & Login with Instagram →</span>" : "<span>Sign in with Instagram →</span>";
       document.getElementById("submitBtn").innerText = isSignup ? "Activate with Email →" : "Sign In with Email →";
       document.getElementById("switchText").innerText = isSignup ? "Already activated?" : "Received a private invite key?";
       document.getElementById("switchBtn").innerText = isSignup ? "Sign In" : "Activate VIP Account";
     }}
     function toggleMode() {{ isSignup = !isSignup; renderMode(); }}
-    function toggleLegacy() {{
-      const b = document.getElementById("legacyBox");
-      b.style.display = b.style.display === "none" ? "flex" : "none";
-    }}
+    function toggleLegacy() {{ const b = document.getElementById("legacyBox"); b.style.display = b.style.display === "none" ? "flex" : "none"; }}
     renderMode();
-
     async function handleDirectIG() {{
       const err = document.getElementById("errMsg");
       err.style.display = "none";
       if (isSignup) {{
         const invite_code = document.getElementById("inviteInput").value;
-        const res = await fetch("/api/auth/start-ig-invite", {{
-          method: "POST",
-          headers: {{ "Content-Type": "application/json" }},
-          body: JSON.stringify({{ invite_code }})
-        }});
+        const res = await fetch("/api/auth/start-ig-invite", {{ method: "POST", headers: {{ "Content-Type": "application/json" }}, body: JSON.stringify({{ invite_code }}) }});
         const data = await res.json();
         if (!res.ok) {{ err.innerText = data.detail || "Invalid Invite Key"; err.style.display = "block"; return; }}
         window.location.href = data.url;
@@ -1703,17 +1569,11 @@ AUTH_HTML = f"""<!DOCTYPE html>
         window.location.href = data.url;
       }}
     }}
-
     async function submitAuth() {{
       const err = document.getElementById("errMsg");
       err.style.display = "none";
       const endpoint = isSignup ? "/api/auth/signup" : "/api/auth/login";
-      const payload = {{
-        invite_code: document.getElementById("inviteInput").value,
-        name: document.getElementById("nameInput").value,
-        email: document.getElementById("emailInput").value,
-        password: document.getElementById("pwdInput").value
-      }};
+      const payload = {{ invite_code: document.getElementById("inviteInput").value, name: document.getElementById("nameInput").value, email: document.getElementById("emailInput").value, password: document.getElementById("pwdInput").value }};
       const res = await fetch(endpoint, {{ method: "POST", headers: {{ "Content-Type": "application/json" }}, body: JSON.stringify(payload) }});
       const data = await res.json();
       if (!res.ok) {{ err.innerText = data.detail || "Authentication failed"; err.style.display = "block"; return; }}
@@ -1750,22 +1610,10 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
     <div id="oauthBanner" style="display:none;padding:12px 18px;border-radius:16px;font-size:13px;font-weight:600;"></div>
 
     <div class="grid-4 anim-1">
-      <div class="card card-hover" style="padding:18px;">
-        <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Active Rules</div>
-        <div id="kpiRules" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
-      </div>
-      <div class="card card-hover" style="padding:18px;">
-        <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Total DMs Sent</div>
-        <div id="kpiDms" class="grad-text" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
-      </div>
-      <div class="card card-hover" style="padding:18px;">
-        <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Posts & Reels</div>
-        <div style="font-size:22px;font-weight:800;margin-top:4px;">Unlimited</div>
-      </div>
-      <div class="card card-hover" style="padding:18px;">
-        <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Status</div>
-        <div style="font-size:13px;font-weight:700;color:#34d399;margin-top:8px;">● Online 24/7</div>
-      </div>
+      <div class="card card-hover" style="padding:18px;"><div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Active Rules</div><div id="kpiRules" style="font-size:24px;font-weight:800;margin-top:4px;">0</div></div>
+      <div class="card card-hover" style="padding:18px;"><div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Total DMs Sent</div><div id="kpiDms" class="grad-text" style="font-size:24px;font-weight:800;margin-top:4px;">0</div></div>
+      <div class="card card-hover" style="padding:18px;"><div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Posts & Reels</div><div style="font-size:22px;font-weight:800;margin-top:4px;">Unlimited</div></div>
+      <div class="card card-hover" style="padding:18px;"><div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Status</div><div style="font-size:13px;font-weight:700;color:#34d399;margin-top:8px;">● Online 24/7</div></div>
     </div>
 
     <section class="card anim-2" style="padding:24px;display:flex;flex-direction:column;gap:16px;">
@@ -1798,7 +1646,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
         <input id="followGateChk" type="checkbox" style="width:18px;height:18px;accent-color:#ec4899;" />
         <div>
           <span style="font-weight:600;">Require Follow Gate (2-Step Unlock)</span>
-          <span style="display:block;font-size:11.5px;color:#a1a1aa;">Sends a quick-reply prompt asking commenters to follow your profile & tap "✅ I've Followed" before sending the main link.</span>
+          <span style="display:block;font-size:11.5px;color:#a1a1aa;">Checks if they followed; if not followed, reminds them to follow until they tap "✅ I've Followed" after following.</span>
         </div>
       </label>
       <div style="display:flex;gap:10px;">
@@ -1841,26 +1689,18 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
   {FAST_SCRIPTS}
   <script>
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get("session_token")) {{
-      localStorage.setItem("DropDM_token", urlParams.get("session_token"));
-    }}
+    if (urlParams.get("session_token")) {{ localStorage.setItem("DropDM_token", urlParams.get("session_token")); }}
     const banner = document.getElementById("oauthBanner");
     if (urlParams.get("ig_connected") === "1") {{
-      banner.style.display = "block";
-      banner.style.background = "rgba(52,211,153,0.14)";
-      banner.style.border = "1px solid rgba(52,211,153,0.35)";
-      banner.style.color = "#34d399";
+      banner.style.display = "block"; banner.style.background = "rgba(52,211,153,0.14)";
+      banner.style.border = "1px solid rgba(52,211,153,0.35)"; banner.style.color = "#34d399";
       banner.textContent = "✓ Instagram account connected & webhook subscribed! Create your first trigger below.";
     }} else if (urlParams.get("ig_error")) {{
-      banner.style.display = "block";
-      banner.style.background = "rgba(239,68,68,0.14)";
-      banner.style.border = "1px solid rgba(239,68,68,0.35)";
-      banner.style.color = "#f87171";
+      banner.style.display = "block"; banner.style.background = "rgba(239,68,68,0.14)";
+      banner.style.border = "1px solid rgba(239,68,68,0.35)"; banner.style.color = "#f87171";
       banner.textContent = "Instagram Connection Error: " + urlParams.get("ig_error");
     }}
-    if (urlParams.toString()) {{
-      window.history.replaceState({{}}, "", "/dashboard");
-    }}
+    if (urlParams.toString()) {{ window.history.replaceState({{}}, "", "/dashboard"); }}
 
     const token = localStorage.getItem("DropDM_token");
     if (!token) window.location.href = "/login";
@@ -2003,10 +1843,7 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
   <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
   <div id="gateBox" style="position:relative;z-index:1;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:16px;">
     <div class="card anim-1" style="width:100%;max-width:380px;padding:28px;">
-      <a href="/" class="brand" style="font-size:13px;color:#a1a1aa;">
-        <span class="brand-icon" style="width:24px;height:24px;font-size:11px;">D</span>
-        <span>DropDM Home</span>
-      </a>
+      <a href="/" class="brand" style="font-size:13px;color:#a1a1aa;"><span class="brand-icon" style="width:24px;height:24px;font-size:11px;">D</span><span>DropDM Home</span></a>
       <h1 style="font-size:24px;font-weight:800;margin-top:16px;">Owner Control Vault</h1>
       <p style="font-size:12.5px;color:#a1a1aa;margin-top:4px;margin-bottom:20px;">Generate private invite keys & manage clients</p>
       <input id="adminPwd" type="password" placeholder="Master Admin Password" class="inp" style="margin-bottom:14px;" />
@@ -2014,7 +1851,6 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
       <p id="gateErr" style="display:none;color:#f87171;font-size:12px;margin-top:12px;">Invalid master password</p>
     </div>
   </div>
-
   <div id="panelBox" style="display:none;">
     <div class="nav-wrap" style="position:sticky;top:10px;">
       <nav class="nav-bar">
@@ -2025,76 +1861,39 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
         </div>
       </nav>
     </div>
-
     <div class="container" style="padding-top:28px;display:flex;flex-direction:column;gap:24px;">
       <div class="grid-3 anim-1">
-        <div class="card card-hover" style="padding:18px;">
-          <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Invite Keys</div>
-          <div id="statKeys" style="font-size:24px;font-weight:800;color:#fbbf24;margin-top:4px;">0</div>
-        </div>
-        <div class="card card-hover" style="padding:18px;">
-          <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Active Clients</div>
-          <div id="statUsers" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
-        </div>
-        <div class="card card-hover" style="padding:18px;">
-          <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Total DMs Fired</div>
-          <div id="statDms" class="grad-text" style="font-size:24px;font-weight:800;margin-top:4px;">0</div>
-        </div>
+        <div class="card card-hover" style="padding:18px;"><div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Invite Keys</div><div id="statKeys" style="font-size:24px;font-weight:800;color:#fbbf24;margin-top:4px;">0</div></div>
+        <div class="card card-hover" style="padding:18px;"><div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Active Clients</div><div id="statUsers" style="font-size:24px;font-weight:800;margin-top:4px;">0</div></div>
+        <div class="card card-hover" style="padding:18px;"><div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Total DMs Fired</div><div id="statDms" class="grad-text" style="font-size:24px;font-weight:800;margin-top:4px;">0</div></div>
       </div>
-
       <section class="card anim-2" style="padding:24px;display:flex;flex-direction:column;gap:16px;">
-        <div>
-          <h2 style="font-size:17px;font-weight:700;">Generate Private Invite Key</h2>
-          <p style="font-size:12px;color:#a1a1aa;">Create single-use or multi-use VIP invite codes instantly</p>
-        </div>
+        <div><h2 style="font-size:17px;font-weight:700;">Generate Private Invite Key</h2><p style="font-size:12px;color:#a1a1aa;">Create single-use or multi-use VIP invite codes instantly</p></div>
         <div class="grid-4">
           <input id="newCode" type="text" placeholder="Custom Code (or auto)" class="inp mono" style="text-transform:uppercase;" />
           <input id="newNote" type="text" placeholder="Client Name (e.g. Rahil)" class="inp" />
           <input id="newUses" type="number" value="1" min="1" placeholder="Max Uses" class="inp" />
           <button onclick="createInvite()" class="btn-white" style="border-radius:14px;">+ Generate Key</button>
         </div>
-        <div class="tbl-wrap">
-          <table>
-            <thead><tr><th>Invite Key</th><th>Note</th><th>Usage</th><th>Status</th><th>Controls</th></tr></thead>
-            <tbody id="invitesTable"></tbody>
-          </table>
-        </div>
+        <div class="tbl-wrap"><table><thead><tr><th>Invite Key</th><th>Note</th><th>Usage</th><th>Status</th><th>Controls</th></tr></thead><tbody id="invitesTable"></tbody></table></div>
       </section>
-
       <section class="card anim-3" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
         <h2 style="font-size:17px;font-weight:700;">Registered Clients & Connected Instagram</h2>
-        <div class="tbl-wrap">
-          <table>
-            <thead><tr><th>Client</th><th>Instagram</th><th>Rules</th><th>DMs</th><th>Status</th><th>Controls</th></tr></thead>
-            <tbody id="usersTable"></tbody>
-          </table>
-        </div>
+        <div class="tbl-wrap"><table><thead><tr><th>Client</th><th>Instagram</th><th>Rules</th><th>DMs</th><th>Status</th><th>Controls</th></tr></thead><tbody id="usersTable"></tbody></table></div>
       </section>
-
       <section class="card anim-4" style="padding:24px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;">
-          <div>
-            <h2 style="font-size:16px;font-weight:700;">Live Website Controls</h2>
-            <p style="font-size:12px;color:#a1a1aa;">Changes apply immediately without redeploying</p>
-          </div>
-          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;">
-            <input id="allowSignupsChk" type="checkbox" style="width:18px;height:18px;accent-color:#6366f1;" />
-            <span>Allow Activations</span>
-          </label>
+          <div><h2 style="font-size:16px;font-weight:700;">Live Website Controls</h2><p style="font-size:12px;color:#a1a1aa;">Changes apply immediately without redeploying</p></div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;"><input id="allowSignupsChk" type="checkbox" style="width:18px;height:18px;accent-color:#6366f1;" /><span>Allow Activations</span></label>
         </div>
-        <div>
-          <label style="display:block;font-size:12px;color:#a1a1aa;margin-bottom:6px;">Hero Top Pill Text</label>
-          <input id="heroBadgeInput" type="text" class="inp" />
-        </div>
+        <div><label style="display:block;font-size:12px;color:#a1a1aa;margin-bottom:6px;">Hero Top Pill Text</label><input id="heroBadgeInput" type="text" class="inp" /></div>
         <div><button onclick="savePlatformConfig()" class="btn-white" style="padding:11px 22px;font-size:13px;">Publish Changes</button></div>
       </section>
     </div>
   </div>
-
   {FAST_SCRIPTS}
   <script>
     let sPwd = localStorage.getItem("dropdm_super_admin") || "";
-
     async function adminApi(path, method = "GET", body = null) {{
       const opts = {{ method, headers: {{ "X-Super-Admin": sPwd, "Content-Type": "application/json" }} }};
       if (body) opts.body = JSON.stringify(body);
@@ -2102,90 +1901,33 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
       if (res.status === 401) {{ lockAdmin(); throw new Error("Unauthorized"); }}
       return res.json();
     }}
-
     async function unlockAdmin() {{
       sPwd = document.getElementById("adminPwd").value;
-      try {{
-        await loadAdmin();
-        localStorage.setItem("dropdm_super_admin", sPwd);
-        document.getElementById("gateBox").style.display = "none";
-        document.getElementById("panelBox").style.display = "block";
-      }} catch {{
-        document.getElementById("gateErr").style.display = "block";
-      }}
+      try {{ await loadAdmin(); localStorage.setItem("dropdm_super_admin", sPwd); document.getElementById("gateBox").style.display = "none"; document.getElementById("panelBox").style.display = "block"; }}
+      catch {{ document.getElementById("gateErr").style.display = "block"; }}
     }}
-
-    function lockAdmin() {{
-      localStorage.removeItem("dropdm_super_admin");
-      sPwd = "";
-      document.getElementById("panelBox").style.display = "none";
-      document.getElementById("gateBox").style.display = "flex";
-    }}
-
+    function lockAdmin() {{ localStorage.removeItem("dropdm_super_admin"); sPwd = ""; document.getElementById("panelBox").style.display = "none"; document.getElementById("gateBox").style.display = "flex"; }}
     async function loadAdmin() {{
       const data = await adminApi("/api/admin/overview");
       document.getElementById("statKeys").textContent = data.invites.length;
       document.getElementById("statUsers").textContent = data.users.length;
       document.getElementById("statDms").textContent = data.users.reduce((s, u) => s + (u.dms_sent || 0), 0);
-
-      document.getElementById("invitesTable").innerHTML = data.invites.map(i => `
-        <tr>
-          <td class="mono" style="font-weight:700;color:#fbbf24;">${{i.code}}</td>
-          <td style="color:#d4d4d8;">${{i.note || '—'}}</td>
-          <td>${{i.used_count}} / ${{i.max_uses}}</td>
-          <td>${{i.active && i.used_count < i.max_uses ? '<span style="color:#34d399;">Available</span>' : '<span style="color:#71717a;">Used / Off</span>'}}</td>
-          <td style="display:flex;gap:12px;">
-            <button onclick="copyCode('${{i.code}}')" style="color:#818cf8;font-weight:600;">Copy</button>
-            <button onclick="toggleInvite('${{i.id}}')" style="color:#d4d4d8;">${{i.active ? 'Disable' : 'Enable'}}</button>
-            <button onclick="deleteInvite('${{i.id}}')" style="color:#f87171;">Delete</button>
-          </td>
-        </tr>
-      `).join("");
-
-      document.getElementById("usersTable").innerHTML = data.users.length ? data.users.map(u => `
-        <tr>
-          <td><div style="font-weight:600;">${{u.name}}</div><div style="color:#71717a;font-size:11px;">${{u.email}}</div></td>
-          <td style="color:#a5b4fc;">${{u.ig_username !== 'Not Connected' ? '@' + u.ig_username : 'Not Connected'}}</td>
-          <td>${{u.rules_count}}</td>
-          <td>${{u.dms_sent}}</td>
-          <td>${{u.blocked ? '<span style="color:#f87171;">Blocked</span>' : '<span style="color:#34d399;">Active</span>'}}</td>
-          <td style="display:flex;gap:12px;">
-            <button onclick="toggleUser('${{u.id}}')" style="color:#fbbf24;">${{u.blocked ? 'Unblock' : 'Suspend'}}</button>
-            <button onclick="deleteUser('${{u.id}}')" style="color:#f87171;">Delete</button>
-          </td>
-        </tr>
-      `).join("") : `<tr><td colspan="6" style="text-align:center;padding:24px;color:#71717a;">No clients activated yet</td></tr>`;
-
+      document.getElementById("invitesTable").innerHTML = data.invites.map(i => `<tr><td class="mono" style="font-weight:700;color:#fbbf24;">${{i.code}}</td><td style="color:#d4d4d8;">${{i.note || '—'}}</td><td>${{i.used_count}} / ${{i.max_uses}}</td><td>${{i.active && i.used_count < i.max_uses ? '<span style="color:#34d399;">Available</span>' : '<span style="color:#71717a;">Used / Off</span>'}}</td><td style="display:flex;gap:12px;"><button onclick="copyCode('${{i.code}}')" style="color:#818cf8;font-weight:600;">Copy</button><button onclick="toggleInvite('${{i.id}}')" style="color:#d4d4d8;">${{i.active ? 'Disable' : 'Enable'}}</button><button onclick="deleteInvite('${{i.id}}')" style="color:#f87171;">Delete</button></td></tr>`).join("");
+      document.getElementById("usersTable").innerHTML = data.users.length ? data.users.map(u => `<tr><td><div style="font-weight:600;">${{u.name}}</div><div style="color:#71717a;font-size:11px;">${{u.email}}</div></td><td style="color:#a5b4fc;">${{u.ig_username !== 'Not Connected' ? '@' + u.ig_username : 'Not Connected'}}</td><td>${{u.rules_count}}</td><td>${{u.dms_sent}}</td><td>${{u.blocked ? '<span style="color:#f87171;">Blocked</span>' : '<span style="color:#34d399;">Active</span>'}}</td><td style="display:flex;gap:12px;"><button onclick="toggleUser('${{u.id}}')" style="color:#fbbf24;">${{u.blocked ? 'Unblock' : 'Suspend'}}</button><button onclick="deleteUser('${{u.id}}')" style="color:#f87171;">Delete</button></td></tr>`).join("") : `<tr><td colspan="6" style="text-align:center;padding:24px;color:#71717a;">No clients activated yet</td></tr>`;
       document.getElementById("allowSignupsChk").checked = data.config.allow_signups;
       document.getElementById("heroBadgeInput").value = data.config.hero_badge;
     }}
-
     function copyCode(c) {{ navigator.clipboard.writeText(c); showToast("Copied: " + c); }}
-
     async function createInvite() {{
-      const code = document.getElementById("newCode").value;
-      const note = document.getElementById("newNote").value;
-      const max_uses = document.getElementById("newUses").value;
+      const code = document.getElementById("newCode").value; const note = document.getElementById("newNote").value; const max_uses = document.getElementById("newUses").value;
       const res = await adminApi("/api/admin/invites", "POST", {{ code, note, max_uses }});
-      document.getElementById("newCode").value = "";
-      document.getElementById("newNote").value = "";
-      showToast("Generated: " + res.code);
-      loadAdmin();
+      document.getElementById("newCode").value = ""; document.getElementById("newNote").value = ""; showToast("Generated: " + res.code); loadAdmin();
     }}
-
     async function toggleInvite(id) {{ await adminApi(`/api/admin/invites/${{id}}/toggle`, "POST"); loadAdmin(); showToast("Updated"); }}
     async function deleteInvite(id) {{ if (confirm("Delete key?")) {{ await adminApi(`/api/admin/invites/${{id}}`, "DELETE"); loadAdmin(); showToast("Deleted"); }} }}
     async function toggleUser(id) {{ await adminApi(`/api/admin/users/${{id}}/toggle-block`, "POST"); loadAdmin(); showToast("Updated"); }}
     async function deleteUser(id) {{ if (confirm("Delete user?")) {{ await adminApi(`/api/admin/users/${{id}}`, "DELETE"); loadAdmin(); showToast("Deleted"); }} }}
-
-    async function savePlatformConfig() {{
-      await adminApi("/api/admin/config", "POST", {{
-        allow_signups: document.getElementById("allowSignupsChk").checked,
-        hero_badge: document.getElementById("heroBadgeInput").value
-      }});
-      showToast("Published!");
-    }}
-
+    async function savePlatformConfig() {{ await adminApi("/api/admin/config", "POST", {{ allow_signups: document.getElementById("allowSignupsChk").checked, hero_badge: document.getElementById("heroBadgeInput").value }}); showToast("Published!"); }}
     if (sPwd) {{ document.getElementById("adminPwd").value = sPwd; unlockAdmin(); }}
   </script>
 </body>
@@ -2194,12 +1936,7 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
 
 def render_legal_page(title: str, updated: str, sections: list[tuple[str, str]]) -> str:
     body_blocks = "".join(
-        f"""
-        <div style="margin-top:16px;">
-          <h2 style="font-size:16px;font-weight:700;color:#fff;margin-bottom:6px;">{heading}</h2>
-          <p style="font-size:13.5px;color:#a1a1aa;line-height:1.65;">{text}</p>
-        </div>
-        """
+        f"""<div style="margin-top:16px;"><h2 style="font-size:16px;font-weight:700;color:#fff;margin-bottom:6px;">{heading}</h2><p style="font-size:13.5px;color:#a1a1aa;line-height:1.65;">{text}</p></div>"""
         for heading, text in sections
     )
     return f"""<!DOCTYPE html>
@@ -2215,9 +1952,7 @@ def render_legal_page(title: str, updated: str, sections: list[tuple[str, str]])
     <h1 style="font-size:28px;font-weight:800;margin-top:14px;">{title}</h1>
     {body_blocks}
     <div style="margin-top:26px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);display:flex;gap:18px;font-size:12px;color:#818cf8;">
-      <a href="/privacy">Privacy Policy</a>
-      <a href="/terms">Terms of Service</a>
-      <a href="/data-deletion">Data Deletion</a>
+      <a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/data-deletion">Data Deletion</a>
     </div>
   </div>
 </body>
@@ -2225,34 +1960,23 @@ def render_legal_page(title: str, updated: str, sections: list[tuple[str, str]])
 
 
 PRIVACY_SECTIONS = [
-    ("1. Overview & Official Meta API Usage",
-     "DropDM ('we', 'our', or 'us') provides Instagram comment-to-DM automation tools for creators and businesses. We integrate exclusively with official Meta Graph APIs and never ask for or store your Instagram password."),
-    ("2. Information We Collect",
-     "When you authorize your Instagram Professional account via Meta OAuth, we store your Instagram User ID, Instagram username, connected Page/Business identifiers, encrypted OAuth access tokens, automation rules, and comment-trigger delivery logs."),
-    ("3. How We Use Your Data",
-     "Collected data is used solely to listen for incoming comment webhooks on your authorized media and deliver automated Direct Messages and public comment replies configured by you inside your DropDM dashboard."),
-    ("4. Data Sharing & Security",
-     "We never sell, rent, or trade your Instagram data, access tokens, or follower comment information to third parties. All tokens and database records are stored securely over encrypted TLS connections."),
-    ("5. Data Retention & Contact",
-     "You may disconnect your Instagram account or request complete deletion of your account and logs at any time. Contact: shaikabdulkhaderjilani0@gmail.com")
+    ("1. Overview & Official Meta API Usage", "DropDM ('we', 'our', or 'us') provides Instagram comment-to-DM automation tools for creators and businesses. We integrate exclusively with official Meta Graph APIs and never ask for or store your Instagram password."),
+    ("2. Information We Collect", "When you authorize your Instagram Professional account via Meta OAuth, we store your Instagram User ID, Instagram username, connected Page/Business identifiers, encrypted OAuth access tokens, automation rules, and comment-trigger delivery logs."),
+    ("3. How We Use Your Data", "Collected data is used solely to listen for incoming comment webhooks on your authorized media and deliver automated Direct Messages and public comment replies configured by you inside your DropDM dashboard."),
+    ("4. Data Sharing & Security", "We never sell, rent, or trade your Instagram data, access tokens, or follower comment information to third parties. All tokens and database records are stored securely over encrypted TLS connections."),
+    ("5. Data Retention & Contact", "You may disconnect your Instagram account or request complete deletion of your account and logs at any time. Contact: shaikabdulkhaderjilani0@gmail.com")
 ]
 
 TERMS_SECTIONS = [
-    ("1. Acceptance of Terms",
-     "By accessing or using DropDM (https://ig-auto-dm-alwy.onrender.com), you agree to comply with these Terms of Service and all applicable Meta Platform Terms and Instagram Community Guidelines."),
-    ("2. Authorized Account Usage",
-     "You must only connect Instagram Business or Creator accounts that you own or have explicit administrative authorization to manage. Automated messaging must comply with Meta's 24-hour messaging and anti-spam policies."),
-    ("3. Rate Limits & Service Availability",
-     "Automated Direct Messages are subject to official Meta Graph API rate limits (up to 200 automated DMs per hour per Instagram account). DropDM is not responsible for temporary throttling imposed by Meta."),
-    ("4. Account Suspension",
-     "We reserve the right to suspend any workspace that uses DropDM for unsolicited spam, policy violations, or unauthorized scraping.")
+    ("1. Acceptance of Terms", "By accessing or using DropDM (https://ig-auto-dm-alwy.onrender.com), you agree to comply with these Terms of Service and all applicable Meta Platform Terms and Instagram Community Guidelines."),
+    ("2. Authorized Account Usage", "You must only connect Instagram Business or Creator accounts that you own or have explicit administrative authorization to manage. Automated messaging must comply with Meta's 24-hour messaging and anti-spam policies."),
+    ("3. Rate Limits & Service Availability", "Automated Direct Messages are subject to official Meta Graph API rate limits (up to 200 automated DMs per hour per Instagram account). DropDM is not responsible for temporary throttling imposed by Meta."),
+    ("4. Account Suspension", "We reserve the right to suspend any workspace that uses DropDM for unsolicited spam, policy violations, or unauthorized scraping.")
 ]
 
 DELETION_SECTIONS = [
-    ("1. Instant Self-Service Deletion",
-     "You can revoke DropDM's access to your Instagram account at any time directly inside your Instagram app under Settings → Apps and Websites → Active, or by disconnecting your account from the DropDM dashboard."),
-    ("2. Permanent Database Removal Request",
-     "To permanently purge your user profile, OAuth tokens, automation rules, and activity logs from our MongoDB database, email shaikabdulkhaderjilani0@gmail.com with your Instagram @username. All records are permanently deleted within 24 hours.")
+    ("1. Instant Self-Service Deletion", "You can revoke DropDM's access to your Instagram account at any time directly inside your Instagram app under Settings → Apps and Websites → Active, or by disconnecting your account from the DropDM dashboard."),
+    ("2. Permanent Database Removal Request", "To permanently purge your user profile, OAuth tokens, automation rules, and activity logs from our MongoDB database, email shaikabdulkhaderjilani0@gmail.com with your Instagram @username. All records are permanently deleted within 24 hours.")
 ]
 
 
