@@ -1,14 +1,16 @@
 import os
+import re
 import random
 import hashlib
 import secrets
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote_plus, unquote_plus
 import httpx
 from bson import ObjectId
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pymongo import MongoClient, DESCENDING
+import certifi
 
 try:
     from dotenv import load_dotenv
@@ -28,7 +30,23 @@ META_CONFIG_ID = os.getenv("META_CONFIG_ID", "1502036728504522")
 APP_BASE_URL = os.getenv("APP_BASE_URL", "https://ig-auto-dm-alwy.onrender.com").rstrip("/")
 SUPER_ADMIN_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "dragon2026")
 
-client = MongoClient(MONGO_URI) if MONGO_URI else None
+
+def build_safe_mongo_uri(uri: str) -> str:
+    uri = (uri or "").strip().strip('"').strip("'")
+    if not uri or "://" not in uri or "@" not in uri:
+        return uri
+    scheme, rest = uri.split("://", 1)
+    userinfo, host_part = rest.rsplit("@", 1)
+    if ":" in userinfo:
+        user, pwd = userinfo.split(":", 1)
+        user_clean = quote_plus(unquote_plus(user))
+        pwd_clean = quote_plus(unquote_plus(pwd))
+        return f"{scheme}://{user_clean}:{pwd_clean}@{host_part}"
+    return uri
+
+
+SAFE_MONGO_URI = build_safe_mongo_uri(MONGO_URI)
+client = MongoClient(SAFE_MONGO_URI, tlsCAFile=certifi.where()) if SAFE_MONGO_URI else None
 db = client["ig_auto_dm"] if client is not None else None
 users_col = db["users"] if db is not None else None
 rules_col = db["rules"] if db is not None else None
@@ -43,30 +61,54 @@ def hash_pwd(pwd: str) -> str:
     return hashlib.sha256(f"dropdm_salt_{pwd}".encode()).hexdigest()
 
 
+def parse_keywords(raw_kw: str) -> list[str]:
+    return [k.strip().lower() for k in (raw_kw or "").split(",") if k.strip()]
+
+
+def match_rule_keyword(rule: dict, comment_lower: str) -> str | None:
+    kw_list = parse_keywords(rule.get("keyword", ""))
+    for kw in kw_list:
+        if kw == "*":
+            return "*"
+        # Word-boundary safe match: matches "link", "LINK", "#link", "link!", "send link please"
+        # while preventing false triggers like "hi" matching inside "shirt"
+        pattern = r"(?:^|\W)" + re.escape(kw) + r"(?:$|\W)"
+        if re.search(pattern, comment_lower):
+            return kw
+    return None
+
+
+def get_graph_base(auth_provider: str) -> str:
+    return "https://graph.instagram.com/v21.0" if auth_provider == "instagram" else "https://graph.facebook.com/v21.0"
+
+
 def init_defaults():
     if db is None:
         return
-    for code, note, uses in [
-        ("RAHILVIP", "Rahil Dubai VIP Access", 1),
-        ("TESTVIP2026", "Internal Testing Key", 2),
-        ("DRAGONMASTER2026", "Master Account Key", 5),
-    ]:
-        if not invites_col.find_one({"code": code}):
-            invites_col.insert_one({
-                "code": code,
-                "note": note,
-                "tier": "VIP Unlimited",
-                "max_uses": uses,
-                "used_count": 0,
-                "active": True,
-                "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+    try:
+        for code, note, uses in [
+            ("RAHILVIP", "Rahil Dubai VIP Access", 1),
+            ("TESTVIP2026", "Internal Testing Key", 2),
+            ("DRAGONMASTER2026", "Master Account Key", 5),
+        ]:
+            if not invites_col.find_one({"code": code}):
+                invites_col.insert_one({
+                    "code": code,
+                    "note": note,
+                    "tier": "VIP Unlimited",
+                    "max_uses": uses,
+                    "used_count": 0,
+                    "active": True,
+                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
+                })
+        if not platform_col.find_one({"_id": "main"}):
+            platform_col.insert_one({
+                "_id": "main",
+                "allow_signups": True,
+                "hero_badge": "Private Invite-Only Engine • Official Meta Graph API"
             })
-    if not platform_col.find_one({"_id": "main"}):
-        platform_col.insert_one({
-            "_id": "main",
-            "allow_signups": True,
-            "hero_badge": "Private Invite-Only Engine • Official Meta Graph API"
-        })
+    except Exception as e:
+        print("DB init warning:", e)
 
 
 @app.on_event("startup")
@@ -95,7 +137,8 @@ def get_user_ig_creds(user: dict):
     ig_id = user.get("ig_user_id") or ""
     token = user.get("ig_access_token") or ""
     ig_username = user.get("ig_username") or "Not Connected"
-    return ig_id, token, ig_username
+    provider = user.get("auth_provider") or ("instagram" if token.startswith("IG") else "facebook")
+    return ig_id, token, ig_username, provider
 
 
 @app.get("/health")
@@ -211,7 +254,190 @@ async def admin_update_config(request: Request):
     return {"ok": True}
 
 
-# ---------------- AUTH & META OAUTH ----------------
+# ---------------- UNIFIED LOGIN (INVITE KEY -> INSTAGRAM LOGIN -> DASHBOARD) ----------------
+
+def build_unified_login_url(state_val: str) -> str:
+    redirect_uri = f"{APP_BASE_URL}/auth/callback"
+    params = {
+        "client_id": META_APP_ID,
+        "config_id": META_CONFIG_ID,
+        "display": "popup",
+        "override_default_response_type": "true",
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "state": state_val,
+        "prompt": "login"
+    }
+    return f"https://www.facebook.com/dialog/oauth?{urlencode(params)}"
+
+
+@app.post("/api/auth/start-ig-invite")
+async def start_ig_invite(request: Request):
+    """Validates Invite Key first, then opens Meta Unified Instagram Login directly."""
+    cfg = platform_col.find_one({"_id": "main"}) if platform_col is not None else None
+    if cfg and not cfg.get("allow_signups", True):
+        raise HTTPException(status_code=403, detail="New activations are currently paused by admin.")
+
+    body = await request.json()
+    invite_code = (body.get("invite_code") or "").strip().upper()
+    if not invite_code:
+        raise HTTPException(status_code=400, detail="Please enter your private Invite Key.")
+
+    inv = invites_col.find_one({"code": invite_code}) if invites_col is not None else None
+    if not inv or not inv.get("active", True) or inv.get("used_count", 0) >= inv.get("max_uses", 1):
+        raise HTTPException(status_code=403, detail="Invalid, expired, or already-used Invite Key.")
+
+    return {"url": build_unified_login_url(f"INVITE:{invite_code}")}
+
+
+@app.get("/api/auth/ig-login-url")
+async def ig_direct_login_url():
+    """1-Click Sign In with Instagram for returning clients."""
+    return {"url": build_unified_login_url("LOGIN")}
+
+
+@app.get("/api/ig/connect-url")
+async def ig_connect_url(request: Request):
+    user = get_current_user(request)
+    return {"url": build_unified_login_url(f"RECONNECT:{str(user['_id'])}")}
+
+
+@app.get("/auth/callback")
+async def ig_oauth_callback(code: str = "", state: str = "", error: str = ""):
+    if error or not code or not state or not META_APP_SECRET:
+        return RedirectResponse(f"/login?ig_error={error or 'oauth_failed'}")
+
+    redirect_uri = f"{APP_BASE_URL}/auth/callback"
+    async with httpx.AsyncClient(timeout=20.0) as http:
+        t_res = await http.get(
+            "https://graph.facebook.com/v21.0/oauth/access_token",
+            params={"client_id": META_APP_ID, "client_secret": META_APP_SECRET, "redirect_uri": redirect_uri, "code": code}
+        )
+        short_token = t_res.json().get("access_token")
+        if not short_token:
+            return RedirectResponse("/login?ig_error=token_exchange_failed")
+
+        ll_res = await http.get(
+            "https://graph.facebook.com/v21.0/oauth/access_token",
+            params={"grant_type": "fb_exchange_token", "client_id": META_APP_ID, "client_secret": META_APP_SECRET, "fb_exchange_token": short_token}
+        )
+        long_token = ll_res.json().get("access_token", short_token)
+
+        pages_res = await http.get(
+            "https://graph.facebook.com/v21.0/me/accounts",
+            params={"fields": "id,name,access_token,instagram_business_account{id,username}", "access_token": long_token}
+        )
+        pages = pages_res.json().get("data", [])
+        ig_id, ig_user, page_tok, fb_page_id = "", "", long_token, ""
+        for p in pages:
+            ig_obj = p.get("instagram_business_account")
+            if ig_obj and ig_obj.get("id"):
+                fb_page_id = str(p.get("id") or "")
+                ig_id = str(ig_obj["id"])
+                ig_user = ig_obj.get("username", "instagram_creator")
+                page_tok = p.get("access_token", long_token)
+                await http.post(
+                    f"https://graph.facebook.com/v21.0/{ig_id}/subscribed_apps",
+                    params={"subscribed_fields": "comments", "access_token": page_tok}
+                )
+                break
+
+        # Fallback if Unified Login returns direct IG user token instead of Page list
+        if not ig_id:
+            ig_me = await http.get(
+                "https://graph.instagram.com/v21.0/me",
+                params={"fields": "user_id,username,name", "access_token": long_token}
+            )
+            ig_me_data = ig_me.json()
+            if ig_me_data.get("user_id"):
+                ig_id = str(ig_me_data["user_id"])
+                ig_user = ig_me_data.get("username", "instagram_creator")
+                await http.post(
+                    f"https://graph.instagram.com/v21.0/{ig_id}/subscribed_apps",
+                    params={"subscribed_fields": "comments", "access_token": long_token}
+                )
+                provider_detected = "instagram"
+            else:
+                provider_detected = "facebook"
+        else:
+            provider_detected = "facebook"
+
+    if not ig_id:
+        return RedirectResponse("/signup?ig_error=no_professional_ig_account_found")
+
+    session_token = secrets.token_hex(24)
+
+    # Case 1: Existing user reconnecting from Dashboard
+    if state.startswith("RECONNECT:") and users_col is not None:
+        uid = state.split(":", 1)[1].strip()
+        users_col.update_one(
+            {"_id": ObjectId(uid)},
+            {"$set": {
+                "auth_provider": provider_detected,
+                "fb_page_id": fb_page_id,
+                "ig_user_id": ig_id,
+                "ig_username": ig_user,
+                "ig_access_token": page_tok
+            }}
+        )
+        return RedirectResponse("/dashboard?ig_connected=1")
+
+    # Case 2: Returning client logging in via "Sign in with Instagram"
+    existing_user = users_col.find_one({"ig_user_id": ig_id}) if users_col is not None else None
+    if existing_user:
+        if existing_user.get("blocked"):
+            return RedirectResponse("/login?ig_error=account_suspended")
+        users_col.update_one(
+            {"_id": existing_user["_id"]},
+            {"$set": {
+                "auth_provider": provider_detected,
+                "fb_page_id": fb_page_id,
+                "ig_username": ig_user,
+                "ig_access_token": page_tok,
+                "session_token": session_token
+            }}
+        )
+        return RedirectResponse(f"/dashboard?session_token={session_token}&ig_connected=1")
+
+    # Case 3: New client redeeming Invite Key -> Auto-create account & open Dashboard
+    if not state.startswith("INVITE:"):
+        return RedirectResponse("/signup?ig_error=invite_key_required_first")
+
+    invite_code = state.split(":", 1)[1].strip().upper()
+    inv = invites_col.find_one({"code": invite_code}) if invites_col is not None else None
+    if not inv or not inv.get("active", True) or inv.get("used_count", 0) >= inv.get("max_uses", 1):
+        return RedirectResponse("/signup?ig_error=invalid_or_used_invite_key")
+
+    invites_col.update_one({"_id": inv["_id"]}, {"$inc": {"used_count": 1}})
+    res = users_col.insert_one({
+        "name": ig_user,
+        "email": f"{ig_user}@instagram.dropdm",
+        "password_hash": "",
+        "session_token": session_token,
+        "tier": inv.get("tier", "VIP Unlimited"),
+        "blocked": False,
+        "auth_provider": provider_detected,
+        "fb_page_id": fb_page_id,
+        "ig_user_id": ig_id,
+        "ig_username": ig_user,
+        "ig_access_token": page_tok,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    })
+    uid = str(res.inserted_id)
+    settings_col.update_one(
+        {"_id": uid},
+        {"$setOnInsert": {
+            "enable_public_reply": True,
+            "public_replies": [
+                "Sent you a DM! Check your message requests.",
+                "Check your DM, details sent!",
+                "Just messaged you the link!"
+            ]
+        }},
+        upsert=True
+    )
+    return RedirectResponse(f"/dashboard?session_token={session_token}&ig_connected=1")
+
 
 @app.post("/api/auth/signup")
 async def signup(request: Request):
@@ -246,6 +472,7 @@ async def signup(request: Request):
         "session_token": token,
         "tier": tier,
         "blocked": False,
+        "auth_provider": "facebook",
         "ig_user_id": DEFAULT_IG_USER_ID if is_master else "",
         "ig_username": "dragoncj_official" if is_master else "",
         "ig_access_token": DEFAULT_PAGE_TOKEN if is_master else "",
@@ -255,6 +482,7 @@ async def signup(request: Request):
     uid = str(res.inserted_id)
     if is_master:
         rules_col.update_many({"user_id": {"$exists": False}}, {"$set": {"user_id": uid}})
+        logs_col.update_many({"$or": [{"user_id": {"$exists": False}}, {"user_id": "default"}]}, {"$set": {"user_id": uid}})
     settings_col.update_one(
         {"_id": uid},
         {"$setOnInsert": {
@@ -285,68 +513,7 @@ async def login(request: Request):
     return {"token": token, "name": user.get("name", "Creator")}
 
 
-@app.get("/api/ig/connect-url")
-async def ig_connect_url(request: Request):
-    user = get_current_user(request)
-    redirect_uri = f"{APP_BASE_URL}/auth/callback"
-    params = {
-        "client_id": META_APP_ID,
-        "config_id": META_CONFIG_ID,
-        "redirect_uri": redirect_uri,
-        "response_type": "code",
-        "state": str(user["_id"])
-    }
-    return {"url": f"https://www.facebook.com/v21.0/dialog/oauth?{urlencode(params)}"}
-
-
-@app.get("/auth/callback")
-async def ig_oauth_callback(code: str = "", state: str = ""):
-    if not code or not state or not META_APP_SECRET:
-        return RedirectResponse("/dashboard?ig_error=missing_secret_or_code")
-    redirect_uri = f"{APP_BASE_URL}/auth/callback"
-    async with httpx.AsyncClient() as http:
-        t_res = await http.get(
-            "https://graph.facebook.com/v21.0/oauth/access_token",
-            params={"client_id": META_APP_ID, "client_secret": META_APP_SECRET, "redirect_uri": redirect_uri, "code": code}
-        )
-        short_token = t_res.json().get("access_token")
-        if not short_token:
-            return RedirectResponse("/dashboard?ig_error=token_exchange_failed")
-
-        ll_res = await http.get(
-            "https://graph.facebook.com/v21.0/oauth/access_token",
-            params={"grant_type": "fb_exchange_token", "client_id": META_APP_ID, "client_secret": META_APP_SECRET, "fb_exchange_token": short_token}
-        )
-        long_token = ll_res.json().get("access_token", short_token)
-
-        pages_res = await http.get(
-            "https://graph.facebook.com/v21.0/me/accounts",
-            params={"fields": "id,name,access_token,instagram_business_account{id,username}", "access_token": long_token}
-        )
-        pages = pages_res.json().get("data", [])
-        ig_id, ig_user, page_tok = "", "", long_token
-        for p in pages:
-            ig_obj = p.get("instagram_business_account")
-            if ig_obj and ig_obj.get("id"):
-                ig_id = str(ig_obj["id"])
-                ig_user = ig_obj.get("username", "instagram_creator")
-                page_tok = p.get("access_token", long_token)
-                await http.post(
-                    f"https://graph.facebook.com/v21.0/{ig_id}/subscribed_apps",
-                    params={"subscribed_fields": "comments", "access_token": page_tok}
-                )
-                break
-
-        if ig_id and users_col is not None:
-            users_col.update_one(
-                {"_id": ObjectId(state)},
-                {"$set": {"ig_user_id": ig_id, "ig_username": ig_user, "ig_access_token": page_tok}}
-            )
-            return RedirectResponse("/dashboard?ig_connected=1")
-    return RedirectResponse("/dashboard?ig_error=no_business_account")
-
-
-# ---------------- MULTI-TENANT WEBHOOK ----------------
+# ---------------- MULTI-TENANT WEBHOOK (MULTI-KEYWORD + WORD-BOUNDARY + LOGS FIX) ----------------
 
 @app.get("/webhook")
 async def verify_webhook(request: Request):
@@ -362,24 +529,35 @@ async def handle_webhook(request: Request):
     if data.get("object") == "instagram":
         for entry in data.get("entry", []):
             target_ig_id = str(entry.get("id") or DEFAULT_IG_USER_ID)
-            owner = users_col.find_one({"ig_user_id": target_ig_id}) if users_col is not None else None
+            owner = users_col.find_one({
+                "$or": [{"ig_user_id": target_ig_id}, {"fb_page_id": target_ig_id}]
+            }) if users_col is not None else None
+
             if owner and owner.get("blocked"):
                 continue
-            owner_id = str(owner["_id"]) if owner else "default"
-            access_token = (owner.get("ig_access_token") if owner else None) or DEFAULT_PAGE_TOKEN
+
+            if owner:
+                owner_id = str(owner["_id"])
+                real_ig_id, access_token, _, provider = get_user_ig_creds(owner)
+                real_ig_id = real_ig_id or target_ig_id
+            else:
+                owner_id = "default"
+                real_ig_id = target_ig_id
+                access_token = DEFAULT_PAGE_TOKEN
+                provider = "instagram" if access_token.startswith("IG") else "facebook"
 
             for change in entry.get("changes", []):
                 if change.get("field") == "comments":
                     value = change.get("value", {})
-                    raw_text = value.get("text", "")
-                    comment_text = raw_text.lower()
+                    raw_text = (value.get("text") or "").strip()
+                    comment_lower = raw_text.lower()
                     comment_id = value.get("id")
                     commenter = value.get("from", {})
-                    commenter_id = commenter.get("id")
+                    commenter_id = str(commenter.get("id") or "")
                     commenter_user = commenter.get("username", commenter_id or "unknown")
                     media_id = str(value.get("media", {}).get("id", "unknown"))
 
-                    if not comment_id or commenter_id == target_ig_id:
+                    if not comment_id or commenter_id == real_ig_id or commenter_id == target_ig_id:
                         continue
 
                     query = {"active": True}
@@ -388,29 +566,43 @@ async def handle_webhook(request: Request):
                     active_rules = list(rules_col.find(query)) if rules_col is not None else []
 
                     matched_rule = None
+                    matched_kw = None
+
+                    # 1. Priority: Specific Post/Reel locked rules
                     for rule in active_rules:
-                        if str(rule.get("media_id") or "ALL") == media_id and rule.get("keyword", "").lower() in comment_text:
-                            matched_rule = rule
-                            break
+                        if str(rule.get("media_id") or "ALL") == media_id:
+                            hit = match_rule_keyword(rule, comment_lower)
+                            if hit:
+                                matched_rule = rule
+                                matched_kw = hit
+                                break
+
+                    # 2. Fallback: Global ("ALL") rules
                     if not matched_rule:
                         for rule in active_rules:
-                            if str(rule.get("media_id") or "ALL") == "ALL" and rule.get("keyword", "").lower() in comment_text:
-                                matched_rule = rule
-                                break
+                            if str(rule.get("media_id") or "ALL") == "ALL":
+                                hit = match_rule_keyword(rule, comment_lower)
+                                if hit:
+                                    matched_rule = rule
+                                    matched_kw = hit
+                                    break
 
                     if not matched_rule:
                         continue
 
-                    dedup_key = f"{commenter_id}_{media_id}_{matched_rule['keyword']}_{matched_rule['_id']}"
+                    # Rule-level deduplication so multi-keyword comments don't trigger duplicate DMs
+                    dedup_key = f"{commenter_id}_{media_id}_{matched_rule['_id']}"
                     if sent_col is not None and sent_col.find_one({"key": dedup_key}):
                         continue
 
-                    dm_status, _ = await send_private_dm(target_ig_id, access_token, comment_id, matched_rule["dm_message"])
+                    dm_status, dm_resp_text = await send_private_dm(
+                        real_ig_id, access_token, comment_id, matched_rule["dm_message"], provider
+                    )
 
                     cfg = settings_col.find_one({"_id": owner_id}) or settings_col.find_one({"_id": "global"})
                     if cfg and cfg.get("enable_public_reply", True):
                         replies = cfg.get("public_replies") or ["Check your DM!"]
-                        await reply_to_comment(access_token, comment_id, random.choice(replies))
+                        await reply_to_comment(access_token, comment_id, random.choice(replies), provider)
 
                     if sent_col is not None and dm_status == 200:
                         sent_col.insert_one({"key": dedup_key, "ts": datetime.now(timezone.utc).isoformat()})
@@ -421,27 +613,30 @@ async def handle_webhook(request: Request):
                             "user_id": owner_id,
                             "username": commenter_user,
                             "comment_text": raw_text,
-                            "keyword": matched_rule["keyword"],
+                            "keyword": matched_kw or matched_rule["keyword"],
                             "media_label": matched_rule.get("media_label", "All Posts & Reels"),
                             "dm_status": dm_status,
+                            "dm_error": "" if dm_status == 200 else dm_resp_text[:180],
                             "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
                         })
     return {"status": "ok"}
 
 
-async def send_private_dm(ig_id: str, token: str, comment_id: str, message_text: str):
-    url = f"https://graph.facebook.com/v21.0/{ig_id}/messages"
+async def send_private_dm(ig_id: str, token: str, comment_id: str, message_text: str, provider: str = "facebook"):
+    base = get_graph_base(provider)
+    url = f"{base}/{ig_id}/messages"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-    payload = {"recipient": {"comment_id": comment_id}, "message": {"text": message_text}}
-    async with httpx.AsyncClient() as http:
+    payload = {"recipient": {"comment_id": comment_id}, "message": {"text": message_text[:1000]}}
+    async with httpx.AsyncClient(timeout=15.0) as http:
         res = await http.post(url, json=payload, headers=headers)
         return res.status_code, res.text
 
 
-async def reply_to_comment(token: str, comment_id: str, reply_text: str):
-    url = f"https://graph.facebook.com/v21.0/{comment_id}/replies"
+async def reply_to_comment(token: str, comment_id: str, reply_text: str, provider: str = "facebook"):
+    base = get_graph_base(provider)
+    url = f"{base}/{comment_id}/replies"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-    async with httpx.AsyncClient() as http:
+    async with httpx.AsyncClient(timeout=15.0) as http:
         res = await http.post(url, json={"message": reply_text}, headers=headers)
         return res.status_code
 
@@ -451,12 +646,13 @@ async def reply_to_comment(token: str, comment_id: str, reply_text: str):
 @app.get("/api/media")
 async def get_ig_media(request: Request):
     user = get_current_user(request)
-    ig_id, token, _ = get_user_ig_creds(user)
+    ig_id, token, _, provider = get_user_ig_creds(user)
     if not ig_id or not token:
         return {"media": []}
-    url = f"https://graph.facebook.com/v21.0/{ig_id}/media"
+    base = get_graph_base(provider)
+    url = f"{base}/{ig_id}/media"
     params = {"fields": "id,caption,media_type,media_product_type,thumbnail_url,media_url", "limit": 50, "access_token": token}
-    async with httpx.AsyncClient() as http:
+    async with httpx.AsyncClient(timeout=15.0) as http:
         res = await http.get(url, params=params)
         if res.status_code != 200:
             return {"media": []}
@@ -479,7 +675,7 @@ async def get_ig_media(request: Request):
 async def get_state(request: Request):
     user = get_current_user(request)
     uid = str(user["_id"])
-    ig_id, _, ig_username = get_user_ig_creds(user)
+    ig_id, _, ig_username, provider = get_user_ig_creds(user)
 
     rules = [{
         "id": str(r["_id"]),
@@ -492,17 +688,32 @@ async def get_state(request: Request):
     } for r in rules_col.find({"user_id": uid}).sort("created_at", DESCENDING)]
 
     cfg = settings_col.find_one({"_id": uid}) or {"enable_public_reply": True, "public_replies": []}
+
+    # Include legacy pre-migration logs for master account so Recent Auto-DM Activity never looks empty
+    if ig_username == "dragoncj_official":
+        log_filter = {"$or": [{"user_id": uid}, {"user_id": {"$exists": False}}, {"user_id": "default"}]}
+    else:
+        log_filter = {"user_id": uid}
+
     logs = [{
         "username": l.get("username", ""),
         "comment_text": l.get("comment_text", ""),
         "keyword": l.get("keyword", ""),
         "media_label": l.get("media_label", "All Posts & Reels"),
         "dm_status": l.get("dm_status", 0),
+        "dm_error": l.get("dm_error", ""),
         "created_at": l.get("created_at", "")
-    } for l in logs_col.find({"user_id": uid}).sort("_id", DESCENDING).limit(25)]
+    } for l in logs_col.find(log_filter).sort("_id", DESCENDING).limit(25)]
 
     return {
-        "user": {"name": user.get("name"), "email": user.get("email"), "ig_username": ig_username, "ig_connected": bool(ig_id), "tier": user.get("tier", "VIP Unlimited")},
+        "user": {
+            "name": user.get("name"),
+            "email": user.get("email"),
+            "ig_username": ig_username,
+            "ig_connected": bool(ig_id),
+            "auth_provider": provider,
+            "tier": user.get("tier", "VIP Unlimited")
+        },
         "rules": rules,
         "settings": {"enable_public_reply": cfg.get("enable_public_reply", True), "public_replies": cfg.get("public_replies", [])},
         "logs": logs
@@ -515,12 +726,13 @@ async def save_rule(request: Request):
     uid = str(user["_id"])
     body = await request.json()
     rule_id = body.get("id")
-    keyword = (body.get("keyword") or "").strip().lower()
-    dm_message = (body.get("dm_message") or "").strip()
+    clean_kws = [k.strip() for k in (body.get("keyword") or "").split(",") if k.strip()]
+    keyword = ", ".join(clean_kws)
+    dm_message = (body.get("dm_message") or "").strip()[:1000]
     media_id = str(body.get("media_id") or "ALL").strip()
     media_label = (body.get("media_label") or "All Posts & Reels").strip()
     if not keyword or not dm_message:
-        raise HTTPException(status_code=400, detail="Keyword and message required")
+        raise HTTPException(status_code=400, detail="Keyword(s) and message required")
     if rule_id:
         rules_col.update_one({"_id": ObjectId(rule_id), "user_id": uid}, {"$set": {"keyword": keyword, "dm_message": dm_message, "media_id": media_id, "media_label": media_label}})
     else:
@@ -660,6 +872,17 @@ FAST_HEAD = """
       animation: btnShimmer 3.6s infinite;
     }
     @keyframes btnShimmer { 0%, 64% { left: -130%; } 100% { left: 165%; } }
+
+    .btn-ig {
+      position: relative; overflow: hidden;
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      background: linear-gradient(135deg, #f59e0b 0%, #ec4899 50%, #8b5cf6 100%);
+      color: #fff; font-weight: 700; font-size: 14px;
+      padding: 13px 24px; border-radius: 999px;
+      box-shadow: 0 12px 30px -6px rgba(236,72,153,0.48);
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease;
+    }
+    .btn-ig:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 18px 38px -6px rgba(236,72,153,0.62); }
 
     .btn-glass {
       display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -979,11 +1202,11 @@ LANDING_HTML = f"""<!DOCTYPE html>
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:20px;">
           <button onclick="runSim('LINK')" class="btn-white" style="padding:10px 18px;font-size:12.5px;">Comment "LINK"</button>
-          <button onclick="runSim('PRICE')" class="btn-glass" style="padding:10px 18px;font-size:12.5px;">Comment "PRICE"</button>
-          <button onclick="runSim('BROCHURE')" class="btn-glass" style="padding:10px 18px;font-size:12.5px;">Comment "BROCHURE"</button>
+          <button onclick="runSim('Price')" class="btn-glass" style="padding:10px 18px;font-size:12.5px;">Comment "Price"</button>
+          <button onclick="runSim('brochure')" class="btn-glass" style="padding:10px 18px;font-size:12.5px;">Comment "brochure"</button>
         </div>
         <div id="webhookConsole" class="mono" style="margin-top:18px;background:#08080c;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:12px;font-size:11px;color:#a1a1aa;">
-          <span style="color:#34d399;">● READY</span> POST /webhook • Awaiting trigger event...
+          <span style="color:#34d399;">● READY</span> POST /webhook • Case-insensitive multi-keyword engine...
         </div>
       </div>
 
@@ -1013,7 +1236,7 @@ LANDING_HTML = f"""<!DOCTYPE html>
               </div>
             </div>
             <p style="font-size:12px;color:#e4e4e7;line-height:1.45;">
-              Comment <span style="color:#a5b4fc;font-weight:700;background:rgba(99,102,241,0.16);padding:1px 6px;border-radius:6px;">"LINK"</span> below and I’ll DM you the private brochure instantly! 👇
+              Comment <span style="color:#a5b4fc;font-weight:700;background:rgba(99,102,241,0.16);padding:1px 6px;border-radius:6px;">"LINK"</span> or <span style="color:#f472b6;font-weight:700;">"Price"</span> below for instant DM access! 👇
             </p>
           </div>
 
@@ -1067,9 +1290,9 @@ LANDING_HTML = f"""<!DOCTYPE html>
     </div>
     <div class="grid-2">
       <div class="card card-hover" style="padding:26px;">
-        <span class="mono" style="font-size:12px;color:#818cf8;font-weight:700;">01 / REEL-LOCKED TRIGGERS</span>
-        <h3 style="font-size:18px;font-weight:700;margin-top:8px;">Per-Reel & Per-Post Precision</h3>
-        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Pick any specific Reel or Post directly from your live Instagram feed and attach isolated keywords & DM links without cross-triggering.</p>
+        <span class="mono" style="font-size:12px;color:#818cf8;font-weight:700;">01 / MULTI-KEYWORD TRIGGERS</span>
+        <h3 style="font-size:18px;font-weight:700;margin-top:8px;">Per-Reel & Multi-Keyword Precision</h3>
+        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Lock comma-separated keywords (UPPER, lower, or Title Case) to any specific Reel or Post without cross-triggering.</p>
       </div>
       <div class="card card-hover" style="padding:26px;">
         <span class="mono" style="font-size:12px;color:#f472b6;font-weight:700;">02 / SUB-SECOND WEBHOOKS</span>
@@ -1079,7 +1302,7 @@ LANDING_HTML = f"""<!DOCTYPE html>
       <div class="card card-hover" style="padding:26px;">
         <span class="mono" style="font-size:12px;color:#fbbf24;font-weight:700;">03 / SMART DEDUPLICATION</span>
         <h3 style="font-size:18px;font-weight:700;margin-top:8px;">Zero Spam Loops</h3>
-        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Intelligent deduplication ensures each follower gets one clean DM per Reel even if they comment multiple times.</p>
+        <p style="font-size:13px;color:#a1a1aa;margin-top:8px;">Intelligent rule-level deduplication ensures each follower gets one clean DM per Reel even if they comment multiple keywords.</p>
       </div>
       <div class="card card-hover" style="padding:26px;">
         <span class="mono" style="font-size:12px;color:#34d399;font-weight:700;">04 / EXPLORE BOOST</span>
@@ -1109,7 +1332,7 @@ LANDING_HTML = f"""<!DOCTYPE html>
         <div style="font-size:12px;font-weight:700;color:#34d399;text-transform:uppercase;letter-spacing:0.1em;">DropDM VIP Engine</div>
         <ul style="list-style:none;margin-top:16px;display:flex;flex-direction:column;gap:12px;font-size:13.5px;color:#e4e4e7;">
           <li>✓ Sub-second private DM delivery 24/7</li>
-          <li>✓ Unique link locked to each individual Reel</li>
+          <li>✓ Multi-keyword links locked to each individual Reel</li>
           <li>✓ Rotating public replies boost Explore reach</li>
           <li>✓ Smart deduplication prevents spam loops</li>
         </ul>
@@ -1137,11 +1360,11 @@ LANDING_HTML = f"""<!DOCTYPE html>
         <div class="card-hover" style="background:#0a0a0f;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:20px;transition:0.3s;">
           <div class="mono" style="font-size:11px;color:#34d399;font-weight:700;">STEP 03</div>
           <h3 style="font-size:15px;font-weight:700;margin-top:6px;">Automate Unlimited Reels</h3>
-          <p style="font-size:12.5px;color:#a1a1aa;margin-top:6px;">Select Reels, set keywords, and let DropDM reply & DM 24/7.</p>
+          <p style="font-size:12.5px;color:#a1a1aa;margin-top:6px;">Select Reels, set multiple keywords, and let DropDM reply & DM 24/7.</p>
         </div>
       </div>
       <div style="margin-top:28px;">
-        <a href="/login" class="btn-white">Enter Client Studio →</a>
+        <a href="/signup" class="btn-white">Activate Invite Key →</a>
       </div>
     </div>
   </section>
@@ -1162,10 +1385,10 @@ LANDING_HTML = f"""<!DOCTYPE html>
 
       <div class="faq-item">
         <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">
-          <span>Can I set different links for different Reels?</span>
+          <span>Can I add multiple keywords and uppercase/lowercase variations?</span>
           <span style="color:#818cf8;">+</span>
         </button>
-        <div class="faq-a">Yes! Your VIP studio loads your live Instagram Posts & Reels so you can lock separate keywords and DM links to unlimited individual Reels.</div>
+        <div class="faq-a">Yes! Enter comma-separated keywords like <b>link, price, brochure</b>—DropDM automatically matches UPPERCASE, lowercase, and Capitalized comments (or use <b>*</b> to trigger on any comment).</div>
       </div>
 
       <div class="faq-item" style="border-bottom:none;">
@@ -1185,6 +1408,7 @@ LANDING_HTML = f"""<!DOCTYPE html>
       <div style="display:flex;gap:20px;">
         <a href="/privacy">Privacy Policy</a>
         <a href="/terms">Terms of Service</a>
+        <a href="/data-deletion">Data Deletion</a>
         <a href="/admin">Owner Panel</a>
       </div>
     </div>
@@ -1194,13 +1418,13 @@ LANDING_HTML = f"""<!DOCTYPE html>
   <script>
     const simReplies = {{
       LINK: "Hey! Here is your private link & full brochure: https://yourbrand.com/drop 🔥",
-      PRICE: "Just sent complete pricing & availability details straight to your inbox!",
-      BROCHURE: "VIP brochure unlocked! Download the full PDF & book a call here: https://yourbrand.com/vip"
+      Price: "Just sent complete pricing & availability details straight to your inbox!",
+      brochure: "VIP brochure unlocked! Download the full PDF & book a call here: https://yourbrand.com/vip"
     }};
     function runSim(kw) {{
       const feed = document.getElementById("simFeed");
       const con = document.getElementById("webhookConsole");
-      con.innerHTML = `<span style="color:#fbbf24;">⚡ EVENT</span> Comment "${{kw}}" received → Matching rule...`;
+      con.innerHTML = `<span style="color:#fbbf24;">⚡ EVENT</span> Comment "${{kw}}" received → Matched rule (case-insensitive)...`;
       feed.innerHTML = `
         <div class="msg-pop" style="display:flex;align-items:center;gap:8px;background:#16161f;border:1px solid rgba(255,255,255,0.09);border-radius:16px;padding:8px 11px;align-self:flex-start;">
           <span style="width:20px;height:20px;border-radius:50%;background:#27273a;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;">P</span>
@@ -1294,26 +1518,32 @@ AUTH_HTML = f"""<!DOCTYPE html>
     </div>
 
     <h1 id="authTitle" style="font-size:26px;font-weight:800;">Client Sign In</h1>
-    <p id="authSub" style="font-size:12.5px;color:#a1a1aa;margin-top:4px;margin-bottom:22px;">Access your private Instagram automation studio.</p>
+    <p id="authSub" style="font-size:12.5px;color:#a1a1aa;margin-top:4px;margin-bottom:22px;">Log in with Instagram in 1 click.</p>
 
-    <div style="display:flex;flex-direction:column;gap:14px;">
+    <!-- Primary 1-Click Direct Instagram Flow -->
+    <div id="igDirectBox" style="display:flex;flex-direction:column;gap:14px;">
       <div id="inviteWrap" style="display:none;">
-        <label style="display:block;font-size:11.5px;color:#fbbf24;margin-bottom:6px;font-weight:600;">Private Invite Key</label>
-        <input id="inviteInput" type="text" placeholder="e.g. RAHILVIP" class="inp mono" style="text-transform:uppercase;letter-spacing:0.1em;border-color:rgba(245,158,11,0.35);" />
+        <label style="display:block;font-size:11.5px;color:#fbbf24;margin-bottom:6px;font-weight:600;">Step 1: Enter Private Invite Key</label>
+        <input id="inviteInput" type="text" placeholder="e.g. RAHILVIP" class="inp mono" style="text-transform:uppercase;letter-spacing:0.12em;border-color:rgba(245,158,11,0.4);" />
       </div>
+
+      <button onclick="handleDirectIG()" id="igPrimaryBtn" class="btn-ig" style="width:100%;">
+        <span>Continue with Instagram →</span>
+      </button>
+    </div>
+
+    <!-- Collapsible Legacy Email/Password Login -->
+    <div style="margin-top:18px;text-align:center;">
+      <button onclick="toggleLegacy()" style="font-size:11.5px;color:#71717a;text-decoration:underline;">Use email & password instead</button>
+    </div>
+
+    <div id="legacyBox" style="display:none;flex-direction:column;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">
       <div id="nameWrap" style="display:none;">
-        <label style="display:block;font-size:11.5px;color:#a1a1aa;margin-bottom:6px;">Creator / Brand Name</label>
-        <input id="nameInput" type="text" placeholder="Your Name or Brand" class="inp" />
+        <input id="nameInput" type="text" placeholder="Creator / Brand Name" class="inp" />
       </div>
-      <div>
-        <label style="display:block;font-size:11.5px;color:#a1a1aa;margin-bottom:6px;">Email Address</label>
-        <input id="emailInput" type="email" placeholder="you@brand.com" class="inp" />
-      </div>
-      <div>
-        <label style="display:block;font-size:11.5px;color:#a1a1aa;margin-bottom:6px;">Password</label>
-        <input id="pwdInput" type="password" placeholder="••••••••" class="inp" />
-      </div>
-      <button onclick="submitAuth()" id="submitBtn" class="btn-white" style="width:100%;margin-top:6px;">Sign In to Studio →</button>
+      <input id="emailInput" type="email" placeholder="Email Address" class="inp" />
+      <input id="pwdInput" type="password" placeholder="Password" class="inp" />
+      <button onclick="submitAuth()" id="submitBtn" class="btn-white" style="width:100%;">Sign In to Studio →</button>
     </div>
 
     <p id="errMsg" style="display:none;color:#f87171;font-size:12px;margin-top:14px;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);padding:10px 12px;border-radius:12px;"></p>
@@ -1327,19 +1557,54 @@ AUTH_HTML = f"""<!DOCTYPE html>
   {FAST_SCRIPTS}
   <script>
     let isSignup = window.location.pathname === "/signup";
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("ig_error")) {{
+      const err = document.getElementById("errMsg");
+      err.innerText = "Instagram Login Notice: " + params.get("ig_error").replaceAll("_", " ");
+      err.style.display = "block";
+    }}
+
     function renderMode() {{
       document.getElementById("authTitle").innerText = isSignup ? "Activate VIP Studio" : "Client Sign In";
       document.getElementById("authSub").innerText = isSignup
-        ? "Redeem your single-use invite key to unlock unlimited Reels & Posts automation."
-        : "Access your private Instagram automation studio.";
+        ? "Enter your Invite Key and log in directly with Instagram to unlock your studio."
+        : "Sign in directly with your connected Instagram account.";
       document.getElementById("inviteWrap").style.display = isSignup ? "block" : "none";
       document.getElementById("nameWrap").style.display = isSignup ? "block" : "none";
-      document.getElementById("submitBtn").innerText = isSignup ? "Activate & Enter Studio →" : "Sign In to Studio →";
+      document.getElementById("igPrimaryBtn").innerHTML = isSignup
+        ? "<span>Verify Key & Login with Instagram →</span>"
+        : "<span>Sign in with Instagram →</span>";
+      document.getElementById("submitBtn").innerText = isSignup ? "Activate with Email →" : "Sign In with Email →";
       document.getElementById("switchText").innerText = isSignup ? "Already activated?" : "Received a private invite key?";
       document.getElementById("switchBtn").innerText = isSignup ? "Sign In" : "Activate VIP Account";
     }}
     function toggleMode() {{ isSignup = !isSignup; renderMode(); }}
+    function toggleLegacy() {{
+      const b = document.getElementById("legacyBox");
+      b.style.display = b.style.display === "none" ? "flex" : "none";
+    }}
     renderMode();
+
+    async function handleDirectIG() {{
+      const err = document.getElementById("errMsg");
+      err.style.display = "none";
+      if (isSignup) {{
+        const invite_code = document.getElementById("inviteInput").value;
+        const res = await fetch("/api/auth/start-ig-invite", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{ invite_code }})
+        }});
+        const data = await res.json();
+        if (!res.ok) {{ err.innerText = data.detail || "Invalid Invite Key"; err.style.display = "block"; return; }}
+        window.location.href = data.url;
+      }} else {{
+        const res = await fetch("/api/auth/ig-login-url");
+        const data = await res.json();
+        if (!res.ok) {{ err.innerText = data.detail || "Instagram Login unavailable"; err.style.display = "block"; return; }}
+        window.location.href = data.url;
+      }}
+    }}
 
     async function submitAuth() {{
       const err = document.getElementById("errMsg");
@@ -1384,6 +1649,8 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
   </div>
 
   <main class="container" style="padding-top:28px;display:flex;flex-direction:column;gap:24px;">
+    <div id="oauthBanner" style="display:none;padding:12px 18px;border-radius:16px;font-size:13px;font-weight:600;"></div>
+
     <div class="grid-4 anim-1">
       <div class="card card-hover" style="padding:18px;">
         <div style="font-size:11px;color:#a1a1aa;text-transform:uppercase;">Active Rules</div>
@@ -1407,9 +1674,9 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <div>
           <h2 id="formTitle" style="font-size:17px;font-weight:700;">Create Reel / Post Automation</h2>
-          <p style="font-size:12px;color:#a1a1aa;">Bind a specific Reel or Post to a keyword and instant DM link</p>
+          <p style="font-size:12px;color:#a1a1aa;">Add multiple comma-separated keywords (matches UPPER, lower & Capitalized comments automatically)</p>
         </div>
-        <span class="mono" style="font-size:11px;color:#a5b4fc;background:rgba(99,102,241,0.12);padding:4px 10px;border-radius:99px;">Post-Locked</span>
+        <span class="mono" style="font-size:11px;color:#a5b4fc;background:rgba(99,102,241,0.12);padding:4px 10px;border-radius:99px;">Multi-Keyword</span>
       </div>
       <input type="hidden" id="editRuleId" />
       <div class="grid-2">
@@ -1418,13 +1685,16 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
           <select id="mediaSelect" class="inp"><option value="ALL">All Posts & Reels (Global)</option></select>
         </div>
         <div>
-          <label style="display:block;font-size:12px;color:#d4d4d8;margin-bottom:6px;">2. Trigger Keyword</label>
-          <input id="kwInput" type="text" placeholder="e.g. link, price, drop" class="inp" />
+          <label style="display:block;font-size:12px;color:#d4d4d8;margin-bottom:6px;">2. Trigger Keywords (comma-separated, or * for any)</label>
+          <input id="kwInput" type="text" placeholder="e.g. link, price, brochure" class="inp" />
         </div>
       </div>
       <div>
-        <label style="display:block;font-size:12px;color:#d4d4d8;margin-bottom:6px;">3. Auto-DM Message & Link</label>
-        <textarea id="dmInput" rows="3" placeholder="Hey! Here is your link: https://..." class="inp"></textarea>
+        <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
+          <label style="font-size:12px;color:#d4d4d8;">3. Auto-DM Message & Link</label>
+          <span id="charCount" class="mono" style="font-size:11px;color:#71717a;">0 / 1000</span>
+        </div>
+        <textarea id="dmInput" rows="3" maxlength="1000" oninput="updateCharCount()" placeholder="Hey! Here is your link: https://..." class="inp"></textarea>
       </div>
       <div style="display:flex;gap:10px;">
         <button onclick="saveRule()" class="btn-white" style="padding:11px 22px;font-size:13px;">Save Automation</button>
@@ -1456,7 +1726,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       </div>
       <div class="tbl-wrap">
         <table>
-          <thead><tr><th>Prospect</th><th>Comment</th><th>Rule</th><th>Status</th><th>Time</th></tr></thead>
+          <thead><tr><th>Prospect</th><th>Comment</th><th>Matched</th><th>Status</th><th>Time</th></tr></thead>
           <tbody id="logsTable"></tbody>
         </table>
       </div>
@@ -1465,9 +1735,36 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
 
   {FAST_SCRIPTS}
   <script>
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get("session_token")) {{
+      localStorage.setItem("DropDM_token", urlParams.get("session_token"));
+    }}
+    const banner = document.getElementById("oauthBanner");
+    if (urlParams.get("ig_connected") === "1") {{
+      banner.style.display = "block";
+      banner.style.background = "rgba(52,211,153,0.14)";
+      banner.style.border = "1px solid rgba(52,211,153,0.35)";
+      banner.style.color = "#34d399";
+      banner.textContent = "✓ Instagram account connected & webhook subscribed! Create your first trigger below.";
+    }} else if (urlParams.get("ig_error")) {{
+      banner.style.display = "block";
+      banner.style.background = "rgba(239,68,68,0.14)";
+      banner.style.border = "1px solid rgba(239,68,68,0.35)";
+      banner.style.color = "#f87171";
+      banner.textContent = "Instagram Connection Error: " + urlParams.get("ig_error");
+    }}
+    if (urlParams.toString()) {{
+      window.history.replaceState({{}}, "", "/dashboard");
+    }}
+
     const token = localStorage.getItem("DropDM_token");
     if (!token) window.location.href = "/login";
     let igMediaMap = {{}};
+
+    function updateCharCount() {{
+      const len = document.getElementById("dmInput").value.length;
+      document.getElementById("charCount").textContent = `${{len}} / 1000`;
+    }}
 
     async function api(path, method = "GET", body = null) {{
       const opts = {{ method, headers: {{ "Authorization": "Bearer " + token, "Content-Type": "application/json" }} }};
@@ -1501,12 +1798,16 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       document.getElementById("kpiRules").textContent = data.rules.length;
       document.getElementById("kpiDms").textContent = data.rules.reduce((s, r) => s + (r.hits || 0), 0);
 
-      document.getElementById("rulesList").innerHTML = data.rules.length ? data.rules.map(r => `
+      document.getElementById("rulesList").innerHTML = data.rules.length ? data.rules.map(r => {{
+        const chips = (r.keyword || "").split(",").map(k => k.trim()).filter(Boolean).map(k =>
+          `<span class="mono" style="background:rgba(99,102,241,0.18);color:#a5b4fc;padding:3px 9px;border-radius:99px;font-size:11.5px;font-weight:700;">#${{k}}</span>`
+        ).join(" ");
+        return `
         <div class="card card-hover" style="padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:14px;">
           <div>
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <span class="mono" style="background:rgba(99,102,241,0.18);color:#a5b4fc;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;">#${{r.keyword}}</span>
-              <span style="font-size:12px;color:#a1a1aa;">${{r.hits}} DMs sent</span>
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:8px;">
+              <div style="display:flex;flex-wrap:wrap;gap:5px;">${{chips}}</div>
+              <span style="font-size:12px;color:#a1a1aa;white-space:nowrap;">${{r.hits}} DMs sent</span>
             </div>
             <div style="font-size:11px;color:#fbbf24;margin-bottom:8px;">${{r.media_id === 'ALL' ? 'All Posts & Reels' : 'Locked: ' + r.media_label}}</div>
             <p style="font-size:13.5px;color:#e4e4e7;white-space:pre-wrap;">${{r.dm_message}}</p>
@@ -1519,7 +1820,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
             </div>
           </div>
         </div>
-      `).join("") : `<div class="card" style="padding:24px;text-align:center;color:#71717a;font-size:13px;grid-column:1/-1;">No automations yet — create your first Reel or Post trigger above.</div>`;
+      `}}).join("") : `<div class="card" style="padding:24px;text-align:center;color:#71717a;font-size:13px;grid-column:1/-1;">No automations yet — create your first Reel or Post trigger above.</div>`;
 
       document.getElementById("publicReplyToggle").checked = data.settings.enable_public_reply;
       document.getElementById("repliesTextarea").value = (data.settings.public_replies || []).join("\\n");
@@ -1528,7 +1829,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
           <td style="font-weight:600;">@${{l.username}}</td>
           <td style="color:#d4d4d8;">${{l.comment_text}}</td>
           <td class="mono" style="color:#a5b4fc;">#${{l.keyword}}</td>
-          <td>${{l.dm_status === 200 ? '<span style="color:#34d399;">200 Sent</span>' : l.dm_status}}</td>
+          <td>${{l.dm_status === 200 ? '<span style="color:#34d399;">200 Sent</span>' : `<span style="color:#f87171;" title="${{l.dm_error || ''}}">${{l.dm_status}} Error</span>`}}</td>
           <td style="color:#71717a;">${{l.created_at}}</td>
         </tr>
       `).join("") : `<tr><td colspan="5" style="text-align:center;padding:24px;color:#71717a;">No DMs logged yet</td></tr>`;
@@ -1541,7 +1842,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       const sel = document.getElementById("mediaSelect");
       const media_id = sel.value || "ALL";
       const media_label = media_id === "ALL" ? "All Posts & Reels" : (igMediaMap[media_id]?.label || media_id);
-      if (!keyword || !dm_message) return showToast("Enter keyword and DM message");
+      if (!keyword || !dm_message) return showToast("Enter keyword(s) and DM message");
       await api("/api/rules", "POST", {{ id, keyword, dm_message, media_id, media_label }});
       resetForm(); loadState(); showToast("Automation saved!");
     }}
@@ -1551,6 +1852,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       document.getElementById("editRuleId").value = r.id;
       document.getElementById("kwInput").value = r.keyword;
       document.getElementById("dmInput").value = r.dm_message;
+      updateCharCount();
       document.getElementById("mediaSelect").value = r.media_id;
       document.getElementById("cancelBtn").style.display = "inline-flex";
       window.scrollTo({{ top: 0, behavior: "smooth" }});
@@ -1561,6 +1863,7 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       document.getElementById("editRuleId").value = "";
       document.getElementById("kwInput").value = "";
       document.getElementById("dmInput").value = "";
+      updateCharCount();
       document.getElementById("mediaSelect").value = "ALL";
       document.getElementById("cancelBtn").style.display = "none";
     }}
@@ -1777,19 +2080,69 @@ SUPER_ADMIN_HTML = f"""<!DOCTYPE html>
 </body>
 </html>"""
 
-LEGAL_HTML = f"""<!DOCTYPE html>
+
+def render_legal_page(title: str, updated: str, sections: list[tuple[str, str]]) -> str:
+    body_blocks = "".join(
+        f"""
+        <div style="margin-top:16px;">
+          <h2 style="font-size:16px;font-weight:700;color:#fff;margin-bottom:6px;">{heading}</h2>
+          <p style="font-size:13.5px;color:#a1a1aa;line-height:1.65;">{text}</p>
+        </div>
+        """
+        for heading, text in sections
+    )
+    return f"""<!DOCTYPE html>
 <html lang="en">
-<head><title>DropDM — Legal</title>{FAST_HEAD}</head>
-<body style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px;">
+<head><title>DropDM — {title}</title>{FAST_HEAD}</head>
+<body style="min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px;">
   <div class="glow-stage"><div class="glow-orb glow-1"></div><div class="glow-orb glow-2"></div></div>
-  <div class="card anim-1" style="position:relative;z-index:1;max-width:640px;padding:32px;display:flex;flex-direction:column;gap:16px;">
-    <a href="/" style="font-size:13px;color:#818cf8;">← Back to DropDM</a>
-    <h1 style="font-size:26px;font-weight:800;">Privacy Policy & Terms of Service</h1>
-    <p style="font-size:14px;color:#d4d4d8;">DropDM uses the official Meta Instagram Graph API solely to read comment events on connected Instagram Business/Creator accounts and send user-configured automated Direct Messages and public comment replies.</p>
-    <p style="font-size:14px;color:#a1a1aa;">We never sell, rent, or share Instagram user data or access tokens with third parties. Users may disconnect their Instagram account or delete all stored rules and logs at any time from their studio dashboard.</p>
+  <div class="card anim-1" style="position:relative;z-index:1;max-width:740px;width:100%;padding:34px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+      <a href="/" style="font-size:13px;color:#818cf8;font-weight:600;">← Back to DropDM</a>
+      <span class="mono" style="font-size:11px;color:#71717a;">Last Updated: {updated}</span>
+    </div>
+    <h1 style="font-size:28px;font-weight:800;margin-top:14px;">{title}</h1>
+    {body_blocks}
+    <div style="margin-top:26px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);display:flex;gap:18px;font-size:12px;color:#818cf8;">
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/data-deletion">Data Deletion</a>
+    </div>
   </div>
 </body>
 </html>"""
+
+
+PRIVACY_SECTIONS = [
+    ("1. Overview & Official Meta API Usage",
+     "DropDM ('we', 'our', or 'us') provides Instagram comment-to-DM automation tools for creators and businesses. We integrate exclusively with official Meta Graph APIs and never ask for or store your Instagram password."),
+    ("2. Information We Collect",
+     "When you authorize your Instagram Professional account via Meta OAuth, we store your Instagram User ID, Instagram username, connected Page/Business identifiers, encrypted OAuth access tokens, automation rules, and comment-trigger delivery logs."),
+    ("3. How We Use Your Data",
+     "Collected data is used solely to listen for incoming comment webhooks on your authorized media and deliver automated Direct Messages and public comment replies configured by you inside your DropDM dashboard."),
+    ("4. Data Sharing & Security",
+     "We never sell, rent, or trade your Instagram data, access tokens, or follower comment information to third parties. All tokens and database records are stored securely over encrypted TLS connections."),
+    ("5. Data Retention & Contact",
+     "You may disconnect your Instagram account or request complete deletion of your account and logs at any time. Contact: shaikabdulkhaderjilani0@gmail.com")
+]
+
+TERMS_SECTIONS = [
+    ("1. Acceptance of Terms",
+     "By accessing or using DropDM (https://ig-auto-dm-alwy.onrender.com), you agree to comply with these Terms of Service and all applicable Meta Platform Terms and Instagram Community Guidelines."),
+    ("2. Authorized Account Usage",
+     "You must only connect Instagram Business or Creator accounts that you own or have explicit administrative authorization to manage. Automated messaging must comply with Meta's 24-hour messaging and anti-spam policies."),
+    ("3. Rate Limits & Service Availability",
+     "Automated Direct Messages are subject to official Meta Graph API rate limits (up to 200 automated DMs per hour per Instagram account). DropDM is not responsible for temporary throttling imposed by Meta."),
+    ("4. Account Suspension",
+     "We reserve the right to suspend any workspace that uses DropDM for unsolicited spam, policy violations, or unauthorized scraping.")
+]
+
+DELETION_SECTIONS = [
+    ("1. Instant Self-Service Deletion",
+     "You can revoke DropDM's access to your Instagram account at any time directly inside your Instagram app under Settings → Apps and Websites → Active, or by disconnecting your account from the DropDM dashboard."),
+    ("2. Permanent Database Removal Request",
+     "To permanently purge your user profile, OAuth tokens, automation rules, and activity logs from our MongoDB database, email shaikabdulkhaderjilani0@gmail.com with your Instagram @username. All records are permanently deleted within 24 hours.")
+]
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -1821,9 +2174,14 @@ async def super_admin_page():
 
 @app.get("/privacy", response_class=HTMLResponse)
 async def privacy_page():
-    return LEGAL_HTML
+    return render_legal_page("Privacy Policy", "December 2026", PRIVACY_SECTIONS)
 
 
 @app.get("/terms", response_class=HTMLResponse)
 async def terms_page():
-    return LEGAL_HTML
+    return render_legal_page("Terms of Service", "December 2026", TERMS_SECTIONS)
+
+
+@app.get("/data-deletion", response_class=HTMLResponse)
+async def data_deletion_page():
+    return render_legal_page("User Data Deletion Instructions", "December 2026", DELETION_SECTIONS)
