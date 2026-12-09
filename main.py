@@ -46,7 +46,7 @@ def build_safe_mongo_uri(uri: str) -> str:
 
 
 SAFE_MONGO_URI = build_safe_mongo_uri(MONGO_URI)
-client = MongoClient(SAFE_MONGO_URI, tlsCAFile=certifi.where()) if SAFE_MONGO_URI else None
+client = MongoClient(SAFE_MONGO_URI, tlsCAFile=certifi.where(), serverSelectionTimeoutMS=10000, connectTimeoutMS=10000) if SAFE_MONGO_URI else None
 db = client["ig_auto_dm"] if client is not None else None
 users_col = db["users"] if db is not None else None
 rules_col = db["rules"] if db is not None else None
@@ -562,8 +562,19 @@ async def handle_webhook(request: Request):
             for entry in data.get("entry", []):
                 target_ig_id = str(entry.get("id") or DEFAULT_IG_USER_ID)
                 owner = users_col.find_one({
-                    "$or": [{"ig_user_id": target_ig_id}, {"fb_page_id": target_ig_id}]
+                    "$or": [{"ig_user_id": target_ig_id}, {"fb_page_id": target_ig_id}, {"ig_scoped_id": target_ig_id}]
                 }) if users_col is not None else None
+
+                if not owner and users_col is not None and rules_col is not None:
+                    active_rule = rules_col.find_one({"active": True}, sort=[("_id", DESCENDING)])
+                    if active_rule and active_rule.get("user_id"):
+                        try:
+                            cand = users_col.find_one({"_id": ObjectId(active_rule["user_id"]), "ig_access_token": {"$ne": ""}})
+                            if cand:
+                                owner = cand
+                                users_col.update_one({"_id": cand["_id"]}, {"$set": {"ig_scoped_id": target_ig_id}})
+                        except Exception:
+                            pass
 
                 if owner and owner.get("blocked"):
                     continue
@@ -1680,7 +1691,12 @@ DASHBOARD_HTML = f"""<!DOCTYPE html>
       if (body) opts.body = JSON.stringify(body);
       const res = await fetch(path, opts);
       if (res.status === 401) {{ logout(); throw new Error("Unauthorized"); }}
-      return res.json();
+      const data = await res.json().catch(() => ({{}}));
+      if (!res.ok) {{
+        showToast(data.detail || "Server error: " + res.status);
+        throw new Error(data.detail || "Request failed");
+      }}
+      return data;
     }}
 
     function logout() {{ localStorage.removeItem("DropDM_token"); window.location.href = "/login"; }}
