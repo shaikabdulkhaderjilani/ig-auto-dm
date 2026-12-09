@@ -257,26 +257,23 @@ async def admin_update_config(request: Request):
     return {"ok": True}
 
 
-# ---------------- UNIFIED LOGIN (INVITE KEY -> INSTAGRAM LOGIN -> DASHBOARD) ----------------
+# ---------------- DIRECT INSTAGRAM LOGIN (INVITE KEY -> INSTAGRAM LOGIN -> DASHBOARD) ----------------
 
 def build_unified_login_url(state_val: str) -> str:
     redirect_uri = f"{APP_BASE_URL}/auth/callback"
     params = {
         "client_id": META_APP_ID,
-        "config_id": META_CONFIG_ID,
-        "display": "popup",
-        "override_default_response_type": "true",
         "redirect_uri": redirect_uri,
         "response_type": "code",
+        "scope": "instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments",
         "state": state_val,
-        "prompt": "login"
     }
-    return f"https://www.facebook.com/dialog/oauth?{urlencode(params)}"
+    return f"https://api.instagram.com/oauth/authorize?{urlencode(params)}"
 
 
 @app.post("/api/auth/start-ig-invite")
 async def start_ig_invite(request: Request):
-    """Validates Invite Key first, then opens Meta Unified Instagram Login directly."""
+    """Validates Invite Key first, then opens Direct Instagram Login."""
     cfg = platform_col.find_one({"_id": "main"}) if platform_col is not None else None
     if cfg and not cfg.get("allow_signups", True):
         raise HTTPException(status_code=403, detail="New activations are currently paused by admin.")
@@ -320,102 +317,65 @@ async def ig_oauth_callback(
     redirect_uri = f"{APP_BASE_URL}/auth/callback"
     short_token = ""
     err_detail = ""
+    provider_detected = "instagram"
 
     async with httpx.AsyncClient(timeout=20.0) as http:
-        t_res = await http.get(
-            "https://graph.facebook.com/v21.0/oauth/access_token",
-            params={
+        ig_t_res = await http.post(
+            "https://api.instagram.com/oauth/access_token",
+            data={
                 "client_id": META_APP_ID,
                 "client_secret": META_APP_SECRET,
+                "grant_type": "authorization_code",
                 "redirect_uri": redirect_uri,
                 "code": code,
             },
         )
         try:
-            t_data = t_res.json()
+            ig_t_data = ig_t_res.json()
         except Exception:
-            t_data = {}
-        short_token = t_data.get("access_token") or ""
-        if not short_token and isinstance(t_data.get("error"), dict):
-            err_detail = t_data["error"].get("message") or t_data["error"].get("type") or ""
-
+            ig_t_data = {}
+        short_token = ig_t_data.get("access_token") or ""
         if not short_token:
-            ig_t_res = await http.post(
-                "https://api.instagram.com/oauth/access_token",
-                data={
-                    "client_id": META_APP_ID,
-                    "client_secret": META_APP_SECRET,
-                    "grant_type": "authorization_code",
-                    "redirect_uri": redirect_uri,
-                    "code": code,
-                },
-            )
-            try:
-                ig_t_data = ig_t_res.json()
-            except Exception:
-                ig_t_data = {}
-            short_token = ig_t_data.get("access_token") or ""
-            if not short_token:
-                if isinstance(ig_t_data.get("error_message"), str) and ig_t_data.get("error_message"):
-                    err_detail = ig_t_data["error_message"]
-                elif isinstance(ig_t_data.get("error"), dict):
-                    err_detail = ig_t_data["error"].get("message") or err_detail
+            if isinstance(ig_t_data.get("error_message"), str) and ig_t_data.get("error_message"):
+                err_detail = ig_t_data["error_message"]
+            elif isinstance(ig_t_data.get("error"), dict):
+                err_detail = ig_t_data["error"].get("message") or ig_t_data["error"].get("type") or ""
 
         if not short_token:
             msg = err_detail or "token_exchange_failed"
             return RedirectResponse(f"/login?ig_error={quote_plus(str(msg)[:160])}")
 
         ll_res = await http.get(
-            "https://graph.facebook.com/v21.0/oauth/access_token",
+            "https://graph.instagram.com/access_token",
             params={
-                "grant_type": "fb_exchange_token",
-                "client_id": META_APP_ID,
+                "grant_type": "ig_exchange_token",
                 "client_secret": META_APP_SECRET,
-                "fb_exchange_token": short_token,
+                "access_token": short_token,
             },
         )
-        long_token = ll_res.json().get("access_token", short_token)
+        try:
+            ll_data = ll_res.json()
+        except Exception:
+            ll_data = {}
+        long_token = ll_data.get("access_token") or short_token
 
-        pages_res = await http.get(
-            "https://graph.facebook.com/v21.0/me/accounts",
-            params={
-                "fields": "id,name,access_token,instagram_business_account{id,username}",
-                "access_token": long_token,
-            },
-        )
-        pages = pages_res.json().get("data", [])
         ig_id, ig_user, page_tok, fb_page_id = "", "", long_token, ""
-        for p in pages:
-            ig_obj = p.get("instagram_business_account")
-            if ig_obj and ig_obj.get("id"):
-                fb_page_id = str(p.get("id") or "")
-                ig_id = str(ig_obj["id"])
-                ig_user = ig_obj.get("username", "instagram_creator")
-                page_tok = p.get("access_token", long_token)
-                await http.post(
-                    f"https://graph.facebook.com/v21.0/{ig_id}/subscribed_apps",
-                    params={"subscribed_fields": "comments,messages", "access_token": page_tok},
-                )
-                break
-
-        if not ig_id:
-            ig_me = await http.get(
-                "https://graph.instagram.com/v21.0/me",
-                params={"fields": "user_id,username,name", "access_token": long_token},
-            )
+        ig_me = await http.get(
+            "https://graph.instagram.com/v21.0/me",
+            params={"fields": "user_id,username,name", "access_token": long_token},
+        )
+        try:
             ig_me_data = ig_me.json()
-            if ig_me_data.get("user_id"):
-                ig_id = str(ig_me_data["user_id"])
-                ig_user = ig_me_data.get("username", "instagram_creator")
-                await http.post(
-                    f"https://graph.instagram.com/v21.0/{ig_id}/subscribed_apps",
-                    params={"subscribed_fields": "comments,messages", "access_token": long_token},
-                )
-                provider_detected = "instagram"
-            else:
-                provider_detected = "facebook"
-        else:
-            provider_detected = "facebook"
+        except Exception:
+            ig_me_data = {}
+        if ig_me_data.get("user_id") or ig_me_data.get("id"):
+            ig_id = str(ig_me_data.get("user_id") or ig_me_data.get("id"))
+            ig_user = ig_me_data.get("username", "instagram_creator")
+            await http.post(
+                f"https://graph.instagram.com/v21.0/{ig_id}/subscribed_apps",
+                params={"subscribed_fields": "comments,messages", "access_token": long_token},
+            )
+            provider_detected = "instagram"
 
     if not ig_id:
         return RedirectResponse("/signup?ig_error=no_professional_ig_account_found")
