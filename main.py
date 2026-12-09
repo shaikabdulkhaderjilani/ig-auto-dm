@@ -799,26 +799,32 @@ async def get_ig_media(request: Request):
     ig_id, token, _, provider = get_user_ig_creds(user)
     if not ig_id or not token:
         return {"media": []}
-    base = get_graph_base(provider)
-    url = f"{base}/{ig_id}/media"
     params = {"fields": "id,caption,media_type,media_product_type,thumbnail_url,media_url", "limit": 50, "access_token": token}
+    urls = (
+        ["https://graph.instagram.com/v21.0/me/media", f"https://graph.facebook.com/v21.0/{ig_id}/media"]
+        if provider == "instagram"
+        else [f"https://graph.facebook.com/v21.0/{ig_id}/media", "https://graph.instagram.com/v21.0/me/media"]
+    )
+    items = []
     async with httpx.AsyncClient(timeout=15.0) as http:
-        res = await http.get(url, params=params)
-        if res.status_code != 200:
-            return {"media": []}
-        formatted = []
-        for m in res.json().get("data", []):
-            caption = (m.get("caption") or "No caption").strip().replace("\n", " ")
-            short_cap = caption[:50] + ("..." if len(caption) > 50 else "")
-            m_type = m.get("media_product_type") or m.get("media_type") or "POST"
-            formatted.append({
-                "id": str(m["id"]),
-                "label": f"[{m_type}] {short_cap}",
-                "caption": caption,
-                "media_type": m_type,
-                "thumb": m.get("thumbnail_url") or m.get("media_url") or ""
-            })
-        return {"media": formatted}
+        for url in urls:
+            res = await http.get(url, params=params)
+            if res.status_code == 200:
+                items = res.json().get("data", [])
+                break
+    formatted = []
+    for m in items:
+        caption = (m.get("caption") or "No caption").strip().replace("\n", " ")
+        short_cap = caption[:50] + ("..." if len(caption) > 50 else "")
+        m_type = m.get("media_product_type") or m.get("media_type") or "POST"
+        formatted.append({
+            "id": str(m["id"]),
+            "label": f"[{m_type}] {short_cap}",
+            "caption": caption,
+            "media_type": m_type,
+            "thumb": m.get("thumbnail_url") or m.get("media_url") or ""
+        })
+    return {"media": formatted}
 
 
 @app.get("/api/state")
