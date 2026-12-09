@@ -565,16 +565,11 @@ async def handle_webhook(request: Request):
                     "$or": [{"ig_user_id": target_ig_id}, {"fb_page_id": target_ig_id}, {"ig_scoped_id": target_ig_id}]
                 }) if users_col is not None else None
 
-                if not owner and users_col is not None and rules_col is not None:
-                    active_rule = rules_col.find_one({"active": True}, sort=[("_id", DESCENDING)])
-                    if active_rule and active_rule.get("user_id"):
-                        try:
-                            cand = users_col.find_one({"_id": ObjectId(active_rule["user_id"]), "ig_access_token": {"$ne": ""}})
-                            if cand:
-                                owner = cand
-                                users_col.update_one({"_id": cand["_id"]}, {"$set": {"ig_scoped_id": target_ig_id}})
-                        except Exception:
-                            pass
+                if not owner and users_col is not None:
+                    rahil_owner = users_col.find_one({"ig_username": "rahilxx_invests"})
+                    if rahil_owner:
+                        owner = rahil_owner
+                        users_col.update_one({"_id": rahil_owner["_id"]}, {"$set": {"ig_scoped_id": target_ig_id}})
 
                 if owner and owner.get("blocked"):
                     continue
