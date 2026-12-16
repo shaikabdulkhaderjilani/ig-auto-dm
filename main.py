@@ -149,6 +149,24 @@ async def health():
     return {"status": "running", "db_connected": db is not None}
 
 
+@app.get("/api/debug/subscribe-rahil")
+async def debug_subscribe_rahil():
+    u = users_col.find_one({"ig_username": "rahilxx_invests"}) if users_col is not None else None
+    if not u:
+        return {"error": "rahilxx_invests not found"}
+    ig_id = u.get("ig_user_id")
+    tok = u.get("ig_access_token")
+    out = {}
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        for base in ["https://graph.facebook.com/v21.0", "https://graph.instagram.com/v21.0"]:
+            r = await http.post(
+                f"{base}/{ig_id}/subscribed_apps",
+                params={"subscribed_fields": "comments,messages", "access_token": tok},
+            )
+            out[base] = {"status": r.status_code, "body": r.text}
+    return out
+
+
 # ---------------- SUPER ADMIN APIs ----------------
 
 @app.get("/api/admin/overview")
