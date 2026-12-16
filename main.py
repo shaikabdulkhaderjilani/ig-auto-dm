@@ -399,6 +399,26 @@ async def ig_oauth_callback(
                 break
 
         if not ig_id:
+            biz_res = await http.get(
+                "https://graph.facebook.com/v21.0/me/businesses",
+                params={
+                    "fields": "id,name,owned_instagram_accounts{id,username},client_instagram_accounts{id,username}",
+                    "access_token": long_token,
+                },
+            )
+            for b in biz_res.json().get("data", []):
+                ig_list = (b.get("owned_instagram_accounts") or {}).get("data", []) or (b.get("client_instagram_accounts") or {}).get("data", [])
+                if ig_list and ig_list[0].get("id"):
+                    ig_id = str(ig_list[0]["id"])
+                    ig_user = ig_list[0].get("username", "instagram_creator")
+                    page_tok = long_token
+                    await http.post(
+                        f"https://graph.facebook.com/v21.0/{ig_id}/subscribed_apps",
+                        params={"subscribed_fields": "comments,messages", "access_token": page_tok},
+                    )
+                    break
+
+        if not ig_id:
             ig_me = await http.get(
                 "https://graph.instagram.com/v21.0/me",
                 params={"fields": "user_id,username,name", "access_token": long_token},
