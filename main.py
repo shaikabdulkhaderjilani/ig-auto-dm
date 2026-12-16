@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import random
 import hashlib
 import secrets
@@ -20,22 +21,13 @@ except Exception:
 
 app = FastAPI()
 
-# ---------------- ENV & SHARED DRAGON CJ MONGODB ----------------
 VERIFY_TOKEN = os.getenv("VERIFY_TOKEN", "abdi_ig_verify_2026")
 DEFAULT_PAGE_TOKEN = os.getenv("PAGE_ACCESS_TOKEN", "")
 DEFAULT_IG_USER_ID = os.getenv("IG_USER_ID", "")
 MONGO_URI = os.getenv("MONGO_URI", "")
-
-# Primary Meta App (Dragon CJ)
 META_APP_ID = os.getenv("META_APP_ID", "4382656598691411")
 META_APP_SECRET = os.getenv("META_APP_SECRET", "")
 META_CONFIG_ID = os.getenv("META_CONFIG_ID", "1502036728504522")
-
-# Optional Dedicated Rahil Meta App (auto-used if RAHIL_META_APP_SECRET is set on Render)
-RAHIL_META_APP_ID = os.getenv("RAHIL_META_APP_ID", "1176175505106261")
-RAHIL_META_APP_SECRET = os.getenv("RAHIL_META_APP_SECRET", "")
-RAHIL_META_CONFIG_ID = os.getenv("RAHIL_META_CONFIG_ID", "1527993929256739")
-
 APP_BASE_URL = os.getenv("APP_BASE_URL", "https://ig-auto-dm-alwy.onrender.com").rstrip("/")
 SUPER_ADMIN_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "dragon2026")
 
@@ -55,16 +47,7 @@ def build_safe_mongo_uri(uri: str) -> str:
 
 
 SAFE_MONGO_URI = build_safe_mongo_uri(MONGO_URI)
-client = (
-    MongoClient(
-        SAFE_MONGO_URI,
-        tlsCAFile=certifi.where(),
-        serverSelectionTimeoutMS=10000,
-        connectTimeoutMS=10000,
-    )
-    if SAFE_MONGO_URI
-    else None
-)
+client = MongoClient(SAFE_MONGO_URI, tlsCAFile=certifi.where(), serverSelectionTimeoutMS=10000, connectTimeoutMS=10000) if SAFE_MONGO_URI else None
 db = client["ig_auto_dm"] if client is not None else None
 users_col = db["users"] if db is not None else None
 rules_col = db["rules"] if db is not None else None
@@ -74,8 +57,6 @@ sent_col = db["sent_history"] if db is not None else None
 invites_col = db["invites"] if db is not None else None
 platform_col = db["platform_config"] if db is not None else None
 
-
-# ---------------- CORE HELPERS ----------------
 
 def hash_pwd(pwd: str) -> str:
     return hashlib.sha256(f"dropdm_salt_{pwd}".encode()).hexdigest()
@@ -105,37 +86,20 @@ def get_graph_base(auth_provider: str) -> str:
 
 
 def extract_meta_error(resp_text: str) -> str:
-    """Pulls clean human-readable Meta error text without breaking HTML."""
     if not resp_text:
         return ""
     try:
-        import json
         j = json.loads(resp_text)
         err = j.get("error")
         if isinstance(err, dict):
             code = err.get("code", "")
             sub = err.get("error_subcode", "")
-            msg = err.get("message", "")
+            msg = str(err.get("message", "")).replace('"', "'")
             tag = f"(#{code}" + (f"/{sub})" if sub else ")") if code else ""
-            return f"{tag} {msg}".strip()[:220]
+            return f"{tag} {msg}".strip()[:200]
     except Exception:
         pass
-    return resp_text.replace("\n", " ").strip()[:220]
-
-
-def get_app_creds_for_user(user: dict | None = None):
-    if user and (user.get("ig_username") == "rahilxx_invests" or user.get("use_rahil_app")) and RAHIL_META_APP_SECRET:
-        return RAHIL_META_APP_ID, RAHIL_META_APP_SECRET, RAHIL_META_CONFIG_ID, "rahil"
-    return META_APP_ID, META_APP_SECRET, META_CONFIG_ID, "main"
-
-
-def get_user_ig_creds(user: dict):
-    ig_id = str(user.get("ig_user_id") or "").strip()
-    fb_page_id = str(user.get("fb_page_id") or "").strip()
-    token = (user.get("ig_access_token") or "").strip()
-    ig_username = user.get("ig_username") or "Not Connected"
-    provider = user.get("auth_provider") or ("instagram" if token.startswith("IG") else "facebook")
-    return ig_id, fb_page_id, token, ig_username, provider
+    return str(resp_text).replace('"', "'").replace("\n", " ").strip()[:200]
 
 
 def init_defaults():
@@ -155,15 +119,14 @@ def init_defaults():
                     "max_uses": uses,
                     "used_count": 0,
                     "active": True,
-                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
                 })
         if not platform_col.find_one({"_id": "main"}):
             platform_col.insert_one({
                 "_id": "main",
                 "allow_signups": True,
-                "hero_badge": "Private Invite-Only Engine • Official Meta Graph API",
+                "hero_badge": "Private Invite-Only Engine • Official Meta Graph API"
             })
-        # Clean up any bad "0" ig_scoped_id from Meta test webhooks
         users_col.update_many({"ig_scoped_id": "0"}, {"$unset": {"ig_scoped_id": ""}})
     except Exception as e:
         print("DB init warning:", e)
@@ -191,7 +154,13 @@ def get_current_user(request: Request):
     return user
 
 
-# ---------------- HEALTH & DIAGNOSTICS ----------------
+def get_user_ig_creds(user: dict):
+    ig_id = str(user.get("ig_user_id") or "").strip()
+    token = (user.get("ig_access_token") or "").strip()
+    ig_username = user.get("ig_username") or "Not Connected"
+    provider = user.get("auth_provider") or ("instagram" if token.startswith("IG") else "facebook")
+    return ig_id, token, ig_username, provider
+
 
 @app.get("/health")
 async def health():
@@ -203,7 +172,8 @@ async def debug_subscribe_rahil():
     u = users_col.find_one({"ig_username": "rahilxx_invests"}) if users_col is not None else None
     if not u:
         return {"error": "rahilxx_invests not found"}
-    ig_id, fb_page_id, tok, _, _ = get_user_ig_creds(u)
+    ig_id = u.get("ig_user_id")
+    tok = u.get("ig_access_token")
     out = {}
     async with httpx.AsyncClient(timeout=15.0) as http:
         for base in ["https://graph.facebook.com/v21.0", "https://graph.instagram.com/v21.0"]:
@@ -211,31 +181,20 @@ async def debug_subscribe_rahil():
                 f"{base}/{ig_id}/subscribed_apps",
                 params={"subscribed_fields": "comments,messages", "access_token": tok},
             )
-            out[f"{base}/{ig_id}"] = {"status": r.status_code, "body": r.text}
-        if fb_page_id:
-            r_pg = await http.post(
-                f"https://graph.facebook.com/v21.0/{fb_page_id}/subscribed_apps",
-                params={"subscribed_fields": "feed,messages", "access_token": tok},
-            )
-            out[f"page/{fb_page_id}"] = {"status": r_pg.status_code, "body": r_pg.text}
+            out[base] = {"status": r.status_code, "body": r.text}
     return out
 
 
 @app.get("/api/debug/rahil-status")
 async def debug_rahil_status():
-    """Shows exact token identity (Page vs User), permissions, linked pages, and last 5 Meta errors."""
     if users_col is None:
         return {"error": "DB not connected"}
     u = users_col.find_one({"ig_username": "rahilxx_invests"})
     if not u:
-        return {"error": "rahilxx_invests user not found"}
-    ig_id, fb_page_id, tok, _, provider = get_user_ig_creds(u)
-    out = {
-        "ig_user_id": ig_id,
-        "fb_page_id": fb_page_id,
-        "auth_provider": provider,
-        "token_prefix": (tok[:14] + "...") if tok else "",
-    }
+        return {"error": "rahilxx_invests not found"}
+    ig_id, tok, _, provider = get_user_ig_creds(u)
+    fb_page_id = str(u.get("fb_page_id") or "").strip()
+    out = {"ig_user_id": ig_id, "fb_page_id": fb_page_id, "auth_provider": provider, "token_prefix": tok[:14] + "..."}
     async with httpx.AsyncClient(timeout=15.0) as http:
         r_me = await http.get(
             "https://graph.facebook.com/v21.0/me",
@@ -246,33 +205,18 @@ async def debug_rahil_status():
         except Exception:
             me_json = r_me.text
         out["token_owner_me"] = {"status": r_me.status_code, "body": me_json}
-
-        # Auto-save fb_page_id if token is a Page Token and has linked IG business account
         if isinstance(me_json, dict) and me_json.get("instagram_business_account") and me_json.get("id"):
             detected_page_id = str(me_json["id"])
             if detected_page_id != fb_page_id:
                 users_col.update_one({"_id": u["_id"]}, {"$set": {"fb_page_id": detected_page_id}})
                 out["auto_saved_fb_page_id"] = detected_page_id
 
-        r_perm = await http.get(
-            "https://graph.facebook.com/v21.0/me/permissions",
-            params={"access_token": tok},
-        )
+        r_perm = await http.get("https://graph.facebook.com/v21.0/me/permissions", params={"access_token": tok})
         try:
             perm_json = r_perm.json()
         except Exception:
             perm_json = r_perm.text
         out["permissions"] = {"status": r_perm.status_code, "body": perm_json}
-
-        r_ig = await http.get(
-            f"https://graph.facebook.com/v21.0/{ig_id}",
-            params={"fields": "id,username", "access_token": tok},
-        )
-        try:
-            ig_json = r_ig.json()
-        except Exception:
-            ig_json = r_ig.text
-        out["ig_account_check"] = {"status": r_ig.status_code, "body": ig_json}
 
     if logs_col is not None:
         last_logs = list(logs_col.find({"user_id": str(u["_id"])}).sort("_id", DESCENDING).limit(5))
@@ -282,8 +226,6 @@ async def debug_rahil_status():
                 "comment": l.get("comment_text"),
                 "dm_status": l.get("dm_status"),
                 "dm_error": l.get("dm_error"),
-                "public_reply_status": l.get("public_reply_status"),
-                "public_reply_error": l.get("public_reply_error"),
                 "created_at": l.get("created_at"),
             }
             for l in last_logs
@@ -304,7 +246,7 @@ async def admin_overview(request: Request):
         "max_uses": i.get("max_uses", 1),
         "used_count": i.get("used_count", 0),
         "active": i.get("active", True),
-        "created_at": i.get("created_at", ""),
+        "created_at": i.get("created_at", "")
     } for i in invites_col.find().sort("_id", DESCENDING)]
 
     users = [{
@@ -316,7 +258,7 @@ async def admin_overview(request: Request):
         "tier": u.get("tier", "VIP Unlimited"),
         "blocked": u.get("blocked", False),
         "rules_count": rules_col.count_documents({"user_id": str(u["_id"])}),
-        "dms_sent": logs_col.count_documents({"user_id": str(u["_id"]), "dm_status": 200}),
+        "dms_sent": logs_col.count_documents({"user_id": str(u["_id"]), "dm_status": 200})
     } for u in users_col.find().sort("_id", DESCENDING)]
 
     cfg = platform_col.find_one({"_id": "main"}) or {"allow_signups": True, "hero_badge": ""}
@@ -325,8 +267,8 @@ async def admin_overview(request: Request):
         "users": users,
         "config": {
             "allow_signups": cfg.get("allow_signups", True),
-            "hero_badge": cfg.get("hero_badge", ""),
-        },
+            "hero_badge": cfg.get("hero_badge", "")
+        }
     }
 
 
@@ -346,7 +288,7 @@ async def admin_create_invite(request: Request):
         "max_uses": int(body.get("max_uses") or 1),
         "used_count": 0,
         "active": True,
-        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
+        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
     })
     return {"ok": True, "code": code}
 
@@ -392,20 +334,20 @@ async def admin_update_config(request: Request):
         {"_id": "main"},
         {"$set": {
             "allow_signups": bool(body.get("allow_signups", True)),
-            "hero_badge": (body.get("hero_badge") or "").strip(),
+            "hero_badge": (body.get("hero_badge") or "").strip()
         }},
-        upsert=True,
+        upsert=True
     )
     return {"ok": True}
 
 
-# ---------------- UNIFIED LOGIN (META OAUTH) ----------------
+# ---------------- UNIFIED LOGIN ----------------
 
-def build_unified_login_url(state_val: str, app_id: str = "", config_id: str = "") -> str:
+def build_unified_login_url(state_val: str) -> str:
     redirect_uri = f"{APP_BASE_URL}/auth/callback"
     params = {
-        "client_id": app_id or META_APP_ID,
-        "config_id": config_id or META_CONFIG_ID,
+        "client_id": META_APP_ID,
+        "config_id": META_CONFIG_ID,
         "display": "popup",
         "override_default_response_type": "true",
         "redirect_uri": redirect_uri,
@@ -421,16 +363,13 @@ async def start_ig_invite(request: Request):
     cfg = platform_col.find_one({"_id": "main"}) if platform_col is not None else None
     if cfg and not cfg.get("allow_signups", True):
         raise HTTPException(status_code=403, detail="New activations are currently paused by admin.")
-
     body = await request.json()
     invite_code = (body.get("invite_code") or "").strip().upper()
     if not invite_code:
         raise HTTPException(status_code=400, detail="Please enter your private Invite Key.")
-
     inv = invites_col.find_one({"code": invite_code}) if invites_col is not None else None
     if not inv or not inv.get("active", True) or inv.get("used_count", 0) >= inv.get("max_uses", 1):
         raise HTTPException(status_code=403, detail="Invalid, expired, or already-used Invite Key.")
-
     return {"url": build_unified_login_url(f"INVITE:{invite_code}")}
 
 
@@ -442,8 +381,7 @@ async def ig_direct_login_url():
 @app.get("/api/ig/connect-url")
 async def ig_connect_url(request: Request):
     user = get_current_user(request)
-    app_id, _, config_id, app_tag = get_app_creds_for_user(user)
-    return {"url": build_unified_login_url(f"RECONNECT:{app_tag}:{str(user['_id'])}", app_id, config_id)}
+    return {"url": build_unified_login_url(f"RECONNECT:{str(user['_id'])}")}
 
 
 @app.get("/auth/callback")
@@ -457,12 +395,8 @@ async def ig_oauth_callback(
     is_reconnect = state.startswith("RECONNECT:")
     fail_dest = "/dashboard" if is_reconnect else "/login"
 
-    app_id, app_secret = META_APP_ID, META_APP_SECRET
-    if state.startswith("RECONNECT:rahil:") and RAHIL_META_APP_SECRET:
-        app_id, app_secret = RAHIL_META_APP_ID, RAHIL_META_APP_SECRET
-
-    if error or not code or not state or not app_secret:
-        reason = error_description or error_reason or error or ("missing_app_secret" if not app_secret else "oauth_failed")
+    if error or not code or not state or not META_APP_SECRET:
+        reason = error_description or error_reason or error or ("missing_app_secret" if not META_APP_SECRET else "oauth_failed")
         return RedirectResponse(f"{fail_dest}?ig_error={quote_plus(str(reason)[:150])}")
 
     redirect_uri = f"{APP_BASE_URL}/auth/callback"
@@ -473,8 +407,8 @@ async def ig_oauth_callback(
         t_res = await http.get(
             "https://graph.facebook.com/v21.0/oauth/access_token",
             params={
-                "client_id": app_id,
-                "client_secret": app_secret,
+                "client_id": META_APP_ID,
+                "client_secret": META_APP_SECRET,
                 "redirect_uri": redirect_uri,
                 "code": code,
             },
@@ -491,8 +425,8 @@ async def ig_oauth_callback(
             ig_t_res = await http.post(
                 "https://api.instagram.com/oauth/access_token",
                 data={
-                    "client_id": app_id,
-                    "client_secret": app_secret,
+                    "client_id": META_APP_ID,
+                    "client_secret": META_APP_SECRET,
                     "grant_type": "authorization_code",
                     "redirect_uri": redirect_uri,
                     "code": code,
@@ -517,8 +451,8 @@ async def ig_oauth_callback(
             "https://graph.facebook.com/v21.0/oauth/access_token",
             params={
                 "grant_type": "fb_exchange_token",
-                "client_id": app_id,
-                "client_secret": app_secret,
+                "client_id": META_APP_ID,
+                "client_secret": META_APP_SECRET,
                 "fb_exchange_token": short_token,
             },
         )
@@ -555,9 +489,7 @@ async def ig_oauth_callback(
                 },
             )
             for b in biz_res.json().get("data", []):
-                ig_list = (b.get("owned_instagram_accounts") or {}).get("data", []) or (
-                    b.get("client_instagram_accounts") or {}
-                ).get("data", [])
+                ig_list = (b.get("owned_instagram_accounts") or {}).get("data", []) or (b.get("client_instagram_accounts") or {}).get("data", [])
                 if ig_list and ig_list[0].get("id"):
                     ig_id = str(ig_list[0]["id"])
                     ig_user = ig_list[0].get("username", "instagram_creator")
@@ -594,7 +526,7 @@ async def ig_oauth_callback(
     session_token = secrets.token_hex(24)
 
     if is_reconnect and users_col is not None:
-        uid = state.split(":")[-1].strip()
+        uid = state.split(":", 1)[1].strip()
         users_col.update_one(
             {"_id": ObjectId(uid)},
             {"$set": {
@@ -602,8 +534,8 @@ async def ig_oauth_callback(
                 "fb_page_id": fb_page_id,
                 "ig_user_id": ig_id,
                 "ig_username": ig_user,
-                "ig_access_token": page_tok,
-            }},
+                "ig_access_token": page_tok
+            }}
         )
         return RedirectResponse("/dashboard?ig_connected=1")
 
@@ -618,8 +550,8 @@ async def ig_oauth_callback(
                 "fb_page_id": fb_page_id,
                 "ig_username": ig_user,
                 "ig_access_token": page_tok,
-                "session_token": session_token,
-            }},
+                "session_token": session_token
+            }}
         )
         return RedirectResponse(f"/dashboard?session_token={session_token}&ig_connected=1")
 
@@ -644,7 +576,7 @@ async def ig_oauth_callback(
         "ig_user_id": ig_id,
         "ig_username": ig_user,
         "ig_access_token": page_tok,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat()
     })
     return RedirectResponse(f"/dashboard?session_token={session_token}&ig_connected=1")
 
@@ -654,7 +586,6 @@ async def signup(request: Request):
     cfg = platform_col.find_one({"_id": "main"}) if platform_col is not None else None
     if cfg and not cfg.get("allow_signups", True):
         raise HTTPException(status_code=403, detail="New activations are currently paused by admin.")
-
     body = await request.json()
     name = (body.get("name") or "").strip()
     email = (body.get("email") or "").strip().lower()
@@ -674,9 +605,7 @@ async def signup(request: Request):
     tier = inv.get("tier", "VIP Unlimited")
 
     token = secrets.token_hex(24)
-    is_master = (invite_code == "DRAGONMASTER2026") and (
-        users_col.count_documents({"ig_user_id": DEFAULT_IG_USER_ID}) == 0
-    )
+    is_master = (invite_code == "DRAGONMASTER2026") and (users_col.count_documents({"ig_user_id": DEFAULT_IG_USER_ID}) == 0)
     doc = {
         "name": name,
         "email": email,
@@ -685,20 +614,16 @@ async def signup(request: Request):
         "tier": tier,
         "blocked": False,
         "auth_provider": "facebook",
-        "fb_page_id": "",
         "ig_user_id": DEFAULT_IG_USER_ID if is_master else "",
         "ig_username": "dragoncj_official" if is_master else "",
         "ig_access_token": DEFAULT_PAGE_TOKEN if is_master else "",
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(timezone.utc).isoformat()
     }
     res = users_col.insert_one(doc)
     uid = str(res.inserted_id)
     if is_master:
         rules_col.update_many({"user_id": {"$exists": False}}, {"$set": {"user_id": uid}})
-        logs_col.update_many(
-            {"$or": [{"user_id": {"$exists": False}}, {"user_id": "default"}]},
-            {"$set": {"user_id": uid}},
-        )
+        logs_col.update_many({"$or": [{"user_id": {"$exists": False}}, {"user_id": "default"}]}, {"$set": {"user_id": uid}})
     return {"token": token, "name": name}
 
 
@@ -715,156 +640,6 @@ async def login(request: Request):
     token = secrets.token_hex(24)
     users_col.update_one({"_id": user["_id"]}, {"$set": {"session_token": token}})
     return {"token": token, "name": user.get("name", "Creator")}
-
-
-# ---------------- SMART MULTI-ENDPOINT META MESSAGING ENGINE ----------------
-
-async def post_ig_message(
-    ig_id: str,
-    fb_page_id: str,
-    token: str,
-    payload: dict,
-    provider: str = "facebook",
-):
-    """Tries IG ID, FB Page ID, and /me/messages automatically so Page & IG tokens both work."""
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-    candidates = []
-    if provider == "instagram":
-        candidates.append("https://graph.instagram.com/v21.0/me/messages")
-        if ig_id:
-            candidates.append(f"https://graph.instagram.com/v21.0/{ig_id}/messages")
-    else:
-        if ig_id:
-            candidates.append(f"https://graph.facebook.com/v21.0/{ig_id}/messages")
-        if fb_page_id:
-            candidates.append(f"https://graph.facebook.com/v21.0/{fb_page_id}/messages")
-        candidates.append("https://graph.facebook.com/v21.0/me/messages")
-
-    last_status, last_text = 400, "No messaging endpoint attempted"
-    async with httpx.AsyncClient(timeout=15.0) as http:
-        for url in dict.fromkeys(candidates):
-            res = await http.post(url, json=payload, headers=headers)
-            if res.status_code == 200:
-                print(f"[DM OK] {url} -> 200")
-                return 200, res.text
-            last_status, last_text = res.status_code, res.text
-            print(f"[DM FAIL] {url} -> {res.status_code}: {res.text[:300]}")
-    return last_status, last_text
-
-
-async def check_user_follows_business(sender_id: str, token: str, provider: str = "facebook") -> bool:
-    base = get_graph_base(provider)
-    url = f"{base}/{sender_id}"
-    params = {"fields": "is_user_follow_business", "access_token": token}
-    try:
-        async with httpx.AsyncClient(timeout=12.0) as http:
-            res = await http.get(url, params=params)
-            if res.status_code == 200:
-                return bool(res.json().get("is_user_follow_business", False))
-            print(f"[FOLLOW CHECK] {res.status_code}: {res.text[:200]}")
-    except Exception as e:
-        print("Follow check error:", e)
-    return False
-
-
-async def send_button_template(
-    ig_id: str,
-    fb_page_id: str,
-    token: str,
-    recipient: dict,
-    text: str,
-    buttons: list,
-    provider: str = "facebook",
-):
-    payload = {
-        "recipient": recipient,
-        "message": {
-            "attachment": {
-                "type": "template",
-                "payload": {
-                    "template_type": "button",
-                    "text": text[:640],
-                    "buttons": buttons,
-                },
-            }
-        },
-    }
-    return await post_ig_message(ig_id, fb_page_id, token, payload, provider)
-
-
-async def send_initial_gate_card(
-    ig_id: str,
-    fb_page_id: str,
-    token: str,
-    comment_id: str,
-    commenter_user: str,
-    rule_id: str,
-    provider: str = "facebook",
-):
-    text = f"Hi {commenter_user}! Thanks for the interest! 🙌\n\nClick below and I'll send the link right away 🔥"
-    buttons = [{"type": "postback", "title": "Send me the link", "payload": f"CHECK_FOLLOW:{rule_id}"}]
-    return await send_button_template(ig_id, fb_page_id, token, {"comment_id": comment_id}, text, buttons, provider)
-
-
-async def send_not_following_card(
-    ig_id: str,
-    fb_page_id: str,
-    token: str,
-    recipient_id: str,
-    ig_handle: str,
-    rule_id: str,
-    provider: str = "facebook",
-):
-    profile_url = (
-        f"https://www.instagram.com/{ig_handle}/"
-        if ig_handle and ig_handle != "Not Connected"
-        else "https://www.instagram.com/"
-    )
-    text = (
-        "Oh no! It seems you're not following me 😭 It would really mean a lot if you visit my profile "
-        "and hit the follow button 🥺.\nOnce you have done that, click on the 'I'm following' button below "
-        "and you will get the link ✨."
-    )
-    buttons = [
-        {"type": "web_url", "url": profile_url, "title": "Visit Profile"},
-        {"type": "postback", "title": "I'm following ✅", "payload": f"CHECK_FOLLOW:{rule_id}"},
-    ]
-    return await send_button_template(ig_id, fb_page_id, token, {"id": recipient_id}, text, buttons, provider)
-
-
-async def send_final_link_dm(
-    ig_id: str,
-    fb_page_id: str,
-    token: str,
-    recipient: dict,
-    dm_message: str,
-    provider: str = "facebook",
-):
-    url_match = re.search(r"https?://[^\s]+", dm_message or "")
-    if url_match:
-        link_url = url_match.group(0)
-        clean_text = dm_message.replace(link_url, "").strip() or "Here is the link"
-        buttons = [{"type": "web_url", "url": link_url, "title": "Link"}]
-        status, resp = await send_button_template(ig_id, fb_page_id, token, recipient, clean_text, buttons, provider)
-        if status == 200:
-            return status, resp
-        # Fallback to plain text if button template is rejected by Meta
-        print("[DM FALLBACK] Button template failed, retrying plain text DM...")
-    text_payload = {"recipient": recipient, "message": {"text": (dm_message or "")[:1000]}}
-    return await post_ig_message(ig_id, fb_page_id, token, text_payload, provider)
-
-
-async def reply_to_comment(token: str, comment_id: str, reply_text: str, provider: str = "facebook"):
-    base = get_graph_base(provider)
-    url = f"{base}/{comment_id}/replies"
-    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=15.0) as http:
-        res = await http.post(url, json={"message": reply_text}, headers=headers)
-        if res.status_code != 200:
-            print(f"[PUBLIC REPLY FAIL] {url} -> {res.status_code}: {res.text[:250]}")
-        else:
-            print(f"[PUBLIC REPLY OK] {comment_id} -> 200")
-        return res.status_code, res.text
 
 
 # ---------------- MULTI-TENANT WEBHOOK ----------------
@@ -888,32 +663,24 @@ async def handle_webhook(request: Request):
         if data.get("object") == "instagram":
             for entry in data.get("entry", []):
                 target_ig_id = str(entry.get("id") or "").strip()
-                print(f"[WEBHOOK IN] entry.id={target_ig_id} changes={len(entry.get('changes', []))} messaging={len(entry.get('messaging', []))}")
-
                 owner = None
                 if users_col is not None and target_ig_id and target_ig_id != "0":
                     owner = users_col.find_one({
-                        "$or": [
-                            {"ig_user_id": target_ig_id},
-                            {"fb_page_id": target_ig_id},
-                            {"ig_scoped_id": target_ig_id},
-                        ]
+                        "$or": [{"ig_user_id": target_ig_id}, {"fb_page_id": target_ig_id}, {"ig_scoped_id": target_ig_id}]
                     })
                     if not owner:
                         rahil_owner = users_col.find_one({"ig_username": "rahilxx_invests"})
                         if rahil_owner:
                             owner = rahil_owner
-                            users_col.update_one(
-                                {"_id": rahil_owner["_id"]},
-                                {"$set": {"ig_scoped_id": target_ig_id}},
-                            )
+                            users_col.update_one({"_id": rahil_owner["_id"]}, {"$set": {"ig_scoped_id": target_ig_id}})
 
                 if owner and owner.get("blocked"):
                     continue
 
                 if owner:
                     owner_id = str(owner["_id"])
-                    real_ig_id, fb_page_id, access_token, ig_handle, provider = get_user_ig_creds(owner)
+                    real_ig_id, access_token, ig_handle, provider = get_user_ig_creds(owner)
+                    fb_page_id = str(owner.get("fb_page_id") or "").strip()
                     real_ig_id = real_ig_id or target_ig_id
                 else:
                     owner_id = "default"
@@ -947,14 +714,14 @@ async def handle_webhook(request: Request):
                             is_following = await check_user_follows_business(sender_id, access_token, provider)
                             if is_following:
                                 dm_status, dm_resp_text = await send_final_link_dm(
-                                    real_ig_id, fb_page_id, access_token, {"id": sender_id}, rule["dm_message"], provider
+                                    real_ig_id, access_token, {"id": sender_id}, rule["dm_message"], provider, fb_page_id
                                 )
                                 if dm_status == 200:
                                     rules_col.update_one({"_id": rule["_id"]}, {"$inc": {"hits": 1}})
                                 log_txt = "[Follow Verified - Link Sent]"
                             else:
                                 dm_status, dm_resp_text = await send_not_following_card(
-                                    real_ig_id, fb_page_id, access_token, sender_id, ig_handle, str(rule["_id"]), provider
+                                    real_ig_id, access_token, sender_id, ig_handle, str(rule["_id"]), provider, fb_page_id
                                 )
                                 log_txt = "[Not Following - Visit Profile Sent]"
 
@@ -967,7 +734,7 @@ async def handle_webhook(request: Request):
                                     "media_label": rule.get("media_label", "All Posts & Reels"),
                                     "dm_status": dm_status,
                                     "dm_error": "" if dm_status == 200 else extract_meta_error(dm_resp_text),
-                                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                                    "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
                                 })
 
                 # B. Handle Incoming Reel/Post Comments
@@ -1019,22 +786,18 @@ async def handle_webhook(request: Request):
 
                         if matched_rule.get("require_follow"):
                             dm_status, dm_resp_text = await send_initial_gate_card(
-                                real_ig_id, fb_page_id, access_token, comment_id, commenter_user, str(matched_rule["_id"]), provider
+                                real_ig_id, access_token, comment_id, commenter_user, str(matched_rule["_id"]), provider, fb_page_id
                             )
                         else:
                             dm_status, dm_resp_text = await send_final_link_dm(
-                                real_ig_id, fb_page_id, access_token, {"comment_id": comment_id}, matched_rule["dm_message"], provider
+                                real_ig_id, access_token, {"comment_id": comment_id}, matched_rule["dm_message"], provider, fb_page_id
                             )
 
-                        pub_status, pub_err = 0, ""
                         raw_pub_reply = (matched_rule.get("public_reply") or "").strip()
                         if raw_pub_reply:
                             reply_lines = [line.strip() for line in raw_pub_reply.splitlines() if line.strip()]
                             if reply_lines:
-                                pub_status, pub_raw = await reply_to_comment(
-                                    access_token, comment_id, random.choice(reply_lines), provider
-                                )
-                                pub_err = "" if pub_status == 200 else extract_meta_error(pub_raw)
+                                await reply_to_comment(access_token, comment_id, random.choice(reply_lines), provider)
 
                         if sent_col is not None and dm_status == 200:
                             sent_col.insert_one({"key": dedup_key, "ts": datetime.now(timezone.utc).isoformat()})
@@ -1050,13 +813,111 @@ async def handle_webhook(request: Request):
                                 "media_label": matched_rule.get("media_label", "All Posts & Reels"),
                                 "dm_status": dm_status,
                                 "dm_error": "" if dm_status == 200 else extract_meta_error(dm_resp_text),
-                                "public_reply_status": pub_status,
-                                "public_reply_error": pub_err,
-                                "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+                                "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
                             })
     except Exception as e:
         print("Webhook error:", e)
     return {"status": "ok"}
+
+
+async def post_ig_message(ig_id: str, token: str, payload: dict, provider: str = "facebook", fb_page_id: str = ""):
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    candidates = []
+    if provider == "instagram":
+        candidates.append("https://graph.instagram.com/v21.0/me/messages")
+        if ig_id:
+            candidates.append(f"https://graph.instagram.com/v21.0/{ig_id}/messages")
+    else:
+        if ig_id:
+            candidates.append(f"https://graph.facebook.com/v21.0/{ig_id}/messages")
+        if fb_page_id:
+            candidates.append(f"https://graph.facebook.com/v21.0/{fb_page_id}/messages")
+        candidates.append("https://graph.facebook.com/v21.0/me/messages")
+
+    last_status, last_text = 400, "No endpoint"
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        for url in dict.fromkeys(candidates):
+            res = await http.post(url, json=payload, headers=headers)
+            if res.status_code == 200:
+                print(f"[DM OK] {url}")
+                return 200, res.text
+            last_status, last_text = res.status_code, res.text
+            print(f"[DM FAIL] {url} -> {res.status_code}: {res.text[:250]}")
+    return last_status, last_text
+
+
+async def check_user_follows_business(sender_id: str, token: str, provider: str = "facebook") -> bool:
+    base = get_graph_base(provider)
+    url = f"{base}/{sender_id}"
+    params = {"fields": "is_user_follow_business", "access_token": token}
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as http:
+            res = await http.get(url, params=params)
+            if res.status_code == 200:
+                return bool(res.json().get("is_user_follow_business", False))
+    except Exception as e:
+        print("Follow check error:", e)
+    return False
+
+
+async def send_button_template(ig_id: str, token: str, recipient: dict, text: str, buttons: list, provider: str = "facebook", fb_page_id: str = ""):
+    payload = {
+        "recipient": recipient,
+        "message": {
+            "attachment": {
+                "type": "template",
+                "payload": {
+                    "template_type": "button",
+                    "text": text[:640],
+                    "buttons": buttons
+                }
+            }
+        }
+    }
+    return await post_ig_message(ig_id, token, payload, provider, fb_page_id)
+
+
+async def send_initial_gate_card(ig_id: str, token: str, comment_id: str, commenter_user: str, rule_id: str, provider: str = "facebook", fb_page_id: str = ""):
+    text = f"Hi {commenter_user}! Thanks for the interest! 🙌\n\nClick below and I'll send the link right away 🔥"
+    buttons = [{"type": "postback", "title": "Send me the link", "payload": f"CHECK_FOLLOW:{rule_id}"}]
+    return await send_button_template(ig_id, token, {"comment_id": comment_id}, text, buttons, provider, fb_page_id)
+
+
+async def send_not_following_card(ig_id: str, token: str, recipient_id: str, ig_handle: str, rule_id: str, provider: str = "facebook", fb_page_id: str = ""):
+    profile_url = f"https://www.instagram.com/{ig_handle}/" if ig_handle and ig_handle != "Not Connected" else "https://www.instagram.com/"
+    text = (
+        "Oh no! It seems you're not following me 😭 It would really mean a lot if you visit my profile "
+        "and hit the follow button 🥺.\nOnce you have done that, click on the 'I'm following' button below "
+        "and you will get the link ✨."
+    )
+    buttons = [
+        {"type": "web_url", "url": profile_url, "title": "Visit Profile"},
+        {"type": "postback", "title": "I'm following ✅", "payload": f"CHECK_FOLLOW:{rule_id}"}
+    ]
+    return await send_button_template(ig_id, token, {"id": recipient_id}, text, buttons, provider, fb_page_id)
+
+
+async def send_final_link_dm(ig_id: str, token: str, recipient: dict, dm_message: str, provider: str = "facebook", fb_page_id: str = ""):
+    url_match = re.search(r"https?://[^\s]+", dm_message or "")
+    if url_match:
+        link_url = url_match.group(0)
+        clean_text = dm_message.replace(link_url, "").strip() or "Here is the link"
+        buttons = [{"type": "web_url", "url": link_url, "title": "Link"}]
+        status, resp = await send_button_template(ig_id, token, recipient, clean_text, buttons, provider, fb_page_id)
+        if status == 200:
+            return status, resp
+    return await post_ig_message(ig_id, token, {"recipient": recipient, "message": {"text": (dm_message or "")[:1000]}}, provider, fb_page_id)
+
+
+async def reply_to_comment(token: str, comment_id: str, reply_text: str, provider: str = "facebook"):
+    base = get_graph_base(provider)
+    url = f"{base}/{comment_id}/replies"
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        res = await http.post(url, json={"message": reply_text}, headers=headers)
+        if res.status_code != 200:
+            print(f"[PUBLIC REPLY FAIL] {res.status_code}: {res.text[:250]}")
+        return res.status_code
 
 
 # ---------------- CLIENT DASHBOARD APIs ----------------
@@ -1064,14 +925,10 @@ async def handle_webhook(request: Request):
 @app.get("/api/media")
 async def get_ig_media(request: Request):
     user = get_current_user(request)
-    ig_id, _, token, _, provider = get_user_ig_creds(user)
+    ig_id, token, _, provider = get_user_ig_creds(user)
     if not ig_id or not token:
         return {"media": []}
-    params = {
-        "fields": "id,caption,media_type,media_product_type,thumbnail_url,media_url",
-        "limit": 50,
-        "access_token": token,
-    }
+    params = {"fields": "id,caption,media_type,media_product_type,thumbnail_url,media_url", "limit": 50, "access_token": token}
     urls = (
         ["https://graph.instagram.com/v21.0/me/media", f"https://graph.facebook.com/v21.0/{ig_id}/media"]
         if provider == "instagram"
@@ -1094,7 +951,7 @@ async def get_ig_media(request: Request):
             "label": f"[{m_type}] {short_cap}",
             "caption": caption,
             "media_type": m_type,
-            "thumb": m.get("thumbnail_url") or m.get("media_url") or "",
+            "thumb": m.get("thumbnail_url") or m.get("media_url") or ""
         })
     return {"media": formatted}
 
@@ -1103,7 +960,7 @@ async def get_ig_media(request: Request):
 async def get_state(request: Request):
     user = get_current_user(request)
     uid = str(user["_id"])
-    ig_id, _, _, ig_username, provider = get_user_ig_creds(user)
+    ig_id, _, ig_username, provider = get_user_ig_creds(user)
 
     rules = [{
         "id": str(r["_id"]),
@@ -1114,7 +971,7 @@ async def get_state(request: Request):
         "media_label": r.get("media_label") or "All Posts & Reels",
         "require_follow": bool(r.get("require_follow", False)),
         "active": r.get("active", True),
-        "hits": r.get("hits", 0),
+        "hits": r.get("hits", 0)
     } for r in rules_col.find({"user_id": uid}).sort("created_at", DESCENDING)]
 
     if ig_username == "dragoncj_official":
@@ -1129,7 +986,7 @@ async def get_state(request: Request):
         "media_label": l.get("media_label", "All Posts & Reels"),
         "dm_status": l.get("dm_status", 0),
         "dm_error": extract_meta_error(l.get("dm_error", "")),
-        "created_at": l.get("created_at", ""),
+        "created_at": l.get("created_at", "")
     } for l in logs_col.find(log_filter).sort("_id", DESCENDING).limit(25)]
 
     return {
@@ -1139,10 +996,10 @@ async def get_state(request: Request):
             "ig_username": ig_username,
             "ig_connected": bool(ig_id),
             "auth_provider": provider,
-            "tier": user.get("tier", "VIP Unlimited"),
+            "tier": user.get("tier", "VIP Unlimited")
         },
         "rules": rules,
-        "logs": logs,
+        "logs": logs
     }
 
 
@@ -1170,8 +1027,8 @@ async def save_rule(request: Request):
                 "public_reply": public_reply,
                 "media_id": media_id,
                 "media_label": media_label,
-                "require_follow": require_follow,
-            }},
+                "require_follow": require_follow
+            }}
         )
     else:
         rules_col.insert_one({
@@ -1184,7 +1041,7 @@ async def save_rule(request: Request):
             "require_follow": require_follow,
             "active": True,
             "hits": 0,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(timezone.utc).isoformat()
         })
     return {"ok": True}
 
@@ -1203,8 +1060,6 @@ async def delete_rule(rule_id: str, request: Request):
     user = get_current_user(request)
     rules_col.delete_one({"_id": ObjectId(rule_id), "user_id": str(user["_id"])})
     return {"ok": True}
-
-
 # ---------------- UI ASSETS ----------------
 
 FAST_HEAD = """
