@@ -912,7 +912,6 @@ async def send_initial_gate_card(ig_id: str, token: str, comment_id: str, commen
     status, resp = await send_button_template(ig_id, token, {"comment_id": comment_id}, text, buttons, provider, fb_page_id)
     if status == 200:
         return status, resp
-    # Fallback to plain text if button template is rejected for comment_id
     return await post_ig_message(ig_id, token, {"recipient": {"comment_id": comment_id}, "message": {"text": text[:1000]}}, provider, fb_page_id)
 
 
